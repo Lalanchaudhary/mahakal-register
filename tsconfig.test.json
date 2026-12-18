@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "noEmit": false,
+    "incremental": false,
+    "isolatedModules": false,
+    "outDir": ".test-dist",
+    "types": ["node"]
+  },
+  "include": ["lib/**/*.ts", "models/**/*.ts"],
+  "exclude": ["node_modules", ".test-dist"]
+}

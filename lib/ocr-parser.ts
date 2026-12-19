@@ -35,6 +35,7 @@ export type NormalizedRowBox = {
 
 export type ParsedScreenshotRow = {
   username: string;
+  embeddedPercentage?: number;
   rawAmount: string;
   amount: number | null;
   usernameConfidence: number | null;
@@ -202,6 +203,25 @@ export function parseUsernamePercentage(username: string, pattern: string) {
     return { percentage: null, ambiguous: true, message: "Parser pattern is not a valid regular expression." };
   }
 }
+export function extractEmbeddedUsernamePercentage(value: string): {
+  username: string;
+  percentage: number;
+} {
+  const searchable = value.slice(2);
+  const match = searchable.match(/\d+/);
+
+  if (!match) return { username: value, percentage: 0 };
+
+  const percentage = Number(match[0]);
+
+  return {
+    username: value,
+    percentage: percentage >= 0 && percentage <= 100 ? percentage : 0,
+  };
+}
+
+/** @deprecated Use extractEmbeddedUsernamePercentage for screenshot OCR usernames. */
+export const extractUsernamePercentage = extractEmbeddedUsernamePercentage;
 
 export function normalizeUsername(username: string) {
   return cleanUsernameCell(username).toLocaleUpperCase("en-US").replace(/[^A-Z0-9]/g, "");

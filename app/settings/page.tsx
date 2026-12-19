@@ -5,10 +5,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, Bot, CheckCircle2, Database, RotateCcw, ShieldCheck, SlidersHorizontal, Upload } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 import { DEFAULT_TABLE_COORDINATES, isLegacyDefaultTableCoordinates, type NormalizedColumnCoordinates } from "@/lib/ocr-parser";
 import { validateTableCoordinates } from "@/lib/table-layout";
 
 export default function SettingsPage() {
+  const toast = useToast();
   const [business, setBusiness] = useState({ businessName: "ID Hisab Manager", logoDataUrl: "", address: "", contactDetails: "", defaultReportTitle: "Daily ID Settlement" });
   const [coords, setCoords] = useState<NormalizedColumnCoordinates>(DEFAULT_TABLE_COORDINATES);
   const [dbStatus, setDbStatus] = useState<{ checking: boolean; connected: boolean; message: string }>({
@@ -83,8 +85,10 @@ export default function SettingsPage() {
       if (!response.ok || !result.success) throw new Error(result.message || "Could not save business settings.");
       if (result.data) setBusiness({ ...business, ...result.data });
       setSavedMsg("Business details saved.");
+      toast("success", "Business details saved.");
     } catch (error) {
       setSavedMsg(error instanceof Error ? error.message : "Could not save business settings.");
+      toast("error", error instanceof Error ? error.message : "Could not save business settings.");
     }
   }
 
@@ -108,12 +112,14 @@ export default function SettingsPage() {
     setCoords(next);
     localStorage.setItem("id-hisab-table-coordinates", JSON.stringify(next));
     setSavedMsg("Saved normalized layout coordinates.");
+    toast("success", "Table layout saved.");
   }
 
   function resetLayout() {
     setCoords(DEFAULT_TABLE_COORDINATES);
     localStorage.setItem("id-hisab-table-coordinates", JSON.stringify(DEFAULT_TABLE_COORDINATES));
     setSavedMsg("Reset normalized layout to defaults.");
+    toast("success", "Table layout reset.");
   }
 
   return (

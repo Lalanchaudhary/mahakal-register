@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CalendarDays, Download, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 
 type Invoice = {
   _id: string;
@@ -21,6 +22,7 @@ function displayDate(value: string) {
 }
 
 export default function InvoicesPage() {
+  const toast = useToast();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -69,8 +71,10 @@ export default function InvoicesPage() {
       link.download = invoice.pdfFileName || `${invoice.clientName || "invoice"}-${invoice.reportDate}.pdf`;
       link.click();
       URL.revokeObjectURL(url);
+      toast("success", "Invoice PDF downloaded.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not download this invoice PDF.");
+      toast("error", reason instanceof Error ? reason.message : "Could not download this invoice PDF.");
     } finally {
       setDownloading(null);
     }
@@ -85,8 +89,10 @@ export default function InvoicesPage() {
       const result = await response.json() as { success: boolean; message?: string };
       if (!response.ok || !result.success) throw new Error(result.message || "Could not delete this invoice.");
       setInvoices((current) => current.filter((item) => item._id !== invoice._id));
+      toast("success", "Invoice deleted.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not delete this invoice.");
+      toast("error", reason instanceof Error ? reason.message : "Could not delete this invoice.");
     } finally {
       setDeleting(null);
     }

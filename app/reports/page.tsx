@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 import { createExcelBlob, createPdfBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
 
 type ReportSummary = {
@@ -53,6 +54,7 @@ function ensureExportReady(report: ReportDetail) {
 }
 
 export default function ExportReportsPage() {
+  const toast = useToast();
   const [reports, setReports] = useState<ReportSummary[]>([]);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -126,8 +128,10 @@ export default function ExportReportsPage() {
       link.click();
       URL.revokeObjectURL(url);
       setSuccess(`Downloaded ${filename}.`);
+      toast("success", `Downloaded ${filename}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not export report.");
+      toast("error", err instanceof Error ? err.message : "Could not export report.");
     } finally {
       setExporting(null);
     }
@@ -148,6 +152,7 @@ export default function ExportReportsPage() {
       setPdfPreview({ url: URL.createObjectURL(blob), fileName: filenameForReport({ title: result.data.title, clientName: result.data.clientName, reportDate: result.data.reportDate, rows: result.data.rows }, "pdf"), reportId });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
+      toast("error", reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
     } finally { setExporting(null); }
   }
 
@@ -168,8 +173,10 @@ export default function ExportReportsPage() {
       if (!response.ok || !result.success) throw new Error(result.message || "Could not save PDF.");
       setReports((current) => current.map((report) => report._id === pdfPreview.reportId ? { ...report, pdfFileName: pdfPreview.fileName, pdfSavedAt: new Date().toISOString() } : report));
       setSuccess("PDF saved with this report. You can download it again from the report list.");
+      toast("success", "PDF saved with this report.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save PDF.");
+      toast("error", reason instanceof Error ? reason.message : "Could not save PDF.");
     } finally { setSavingPdf(false); }
   }
 
@@ -320,7 +327,7 @@ export default function ExportReportsPage() {
                               PDF
                             </button>
                             <button type="button" disabled={Boolean(exporting)} onClick={() => void previewPdf(report._id)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Eye size={14} />Preview</button>
-                            {report.pdfFileName && <button type="button" onClick={() => void downloadSavedPdf(report._id).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not download saved PDF."))} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"><Download size={14} />Saved PDF</button>}
+                            {report.pdfFileName && <button type="button" onClick={() => void downloadSavedPdf(report._id).then(() => toast("success", "Saved PDF downloaded.")).catch((reason: unknown) => { const message = reason instanceof Error ? reason.message : "Could not download saved PDF."; setError(message); toast("error", message); })} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"><Download size={14} />Saved PDF</button>}
                           </div>
                         </td>
                       </tr>

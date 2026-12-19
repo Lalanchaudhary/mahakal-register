@@ -8,6 +8,7 @@ import {
   Plus, Save, Search, ShieldCheck, Trash2, X, Zap,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 import { DEFAULT_USERNAME_PATTERN } from "@/lib/ocr-parser";
 import { amountCellValue, sourceAmountFromCell } from "@/lib/settlement-editor";
 import { dailyHisabHeading } from "@/lib/daily-hisab";
@@ -165,6 +166,7 @@ function money(value: string) {
 }
 
 export default function DailyHisabPage() {
+  const toast = useToast();
   const [rows, setRows] = useState<DailyRow[]>([]);
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
@@ -497,9 +499,14 @@ export default function DailyHisabPage() {
         : result.data.status === "finalized"
           ? "Changes saved. An audit entry was added to this finalized report."
           : "Draft saved successfully.");
-      if (pdfWarning) setError(`Report changes were saved, but the updated PDF could not be saved: ${pdfWarning}`);
+      toast("success", targetStatus === "finalized" ? "Report finalized successfully." : "Report saved successfully.");
+      if (pdfWarning) {
+        setError(`Report changes were saved, but the updated PDF could not be saved: ${pdfWarning}`);
+        toast("error", `Report saved, but the updated PDF could not be saved: ${pdfWarning}`);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save report.");
+      toast("error", reason instanceof Error ? reason.message : "Could not save report.");
     } finally { setSaving(false); }
   }
 
@@ -543,8 +550,10 @@ export default function DailyHisabPage() {
       link.download = filenameForReport(report, format);
       link.click();
       URL.revokeObjectURL(url);
+      toast("success", `${format.toUpperCase()} downloaded successfully.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the export.");
+      toast("error", reason instanceof Error ? reason.message : "Could not create the export.");
     }
   }
 
@@ -558,6 +567,7 @@ export default function DailyHisabPage() {
       setPdfPreviewFilename(filenameForReport(report, "pdf"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
+      toast("error", reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
     }
   }
 

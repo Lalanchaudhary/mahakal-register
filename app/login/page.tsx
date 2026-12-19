@@ -3,9 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { LoaderCircle, LockKeyhole, UserRound, Wallet } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 
 export default function LoginPage() {
   const router = useRouter();
+  const toast = useToast();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -24,10 +26,13 @@ export default function LoginPage() {
       const result = await response.json() as { success: boolean; message?: string };
       if (!response.ok || !result.success) throw new Error(result.message || "Could not sign in.");
       const next = new URLSearchParams(window.location.search).get("next");
+      toast("success", "Signed in successfully.");
       router.replace(next?.startsWith("/") && !next.startsWith("//") ? next : "/invoices");
       router.refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not sign in.");
+      const message = reason instanceof Error ? reason.message : "Could not sign in.";
+      setError(message);
+      toast("error", message);
     } finally {
       setBusy(false);
     }

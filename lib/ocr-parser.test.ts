@@ -4,6 +4,7 @@ import {
   DEFAULT_USERNAME_PATTERN,
   EXPLICIT_PERCENT_MARKER_PATTERN,
   classifyUsernameBand,
+  extractEmbeddedUsernamePercentage,
   groupDuplicateRows,
   normalizeClientPL,
   parseClientPL,
@@ -40,6 +41,25 @@ test("username digits are not percentages unless an explicit marker pattern is c
   assert.equal(parseUsernamePercentage("AJ12TH", DEFAULT_USERNAME_PATTERN).percentage, null);
   assert.equal(parseUsernamePercentage("USER50%TH", EXPLICIT_PERCENT_MARKER_PATTERN).percentage, 50);
   assert.equal(parseUsernamePercentage("USER150%TH", EXPLICIT_PERCENT_MARKER_PATTERN).ambiguous, true);
+});
+
+test("extracts the first valid embedded percentage after the first two username characters", () => {
+  const cases: Array<[string, string, number]> = [
+    ["1PANKAJ60SCVNM", "1PANKAJ60SCVNM", 60],
+    ["AJ12TH", "AJ12TH", 12],
+    ["HARSH50BHAINMNM", "HARSH50BHAINMNM", 50],
+    ["JITENDART5NMNM", "JITENDART5NMNM", 5],
+    ["KARAN12TH", "KARAN12TH", 12],
+    ["AAKASHTH", "AAKASHTH", 0],
+    ["1RGRAHULMJA", "1RGRAHULMJA", 0],
+    ["ABC150XYZ", "ABC150XYZ", 0],
+    ["12RAHUL75XYZ", "12RAHUL75XYZ", 75],
+    ["99ABC20XYZ", "99ABC20XYZ", 20],
+    ["ABC0XYZ", "ABC0XYZ", 0],
+  ];
+  for (const [raw, username, percentage] of cases) {
+    assert.deepEqual(extractEmbeddedUsernamePercentage(raw), { username, percentage }, raw);
+  }
 });
 
 test("username cells remove OCR whitespace but flag digits-only or corrupted values", () => {

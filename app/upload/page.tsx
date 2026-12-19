@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 import OcrReviewTable, { type OcrReviewRow } from "@/components/OcrReviewTable";
 import TableCalibrationModal from "@/components/TableCalibrationModal";
 import {
@@ -139,6 +140,7 @@ async function fileToStorageDataUrl(file: File): Promise<string> {
 }
 
 export default function ScreenshotUploadPage() {
+  const toast = useToast();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const imagesRef = useRef<ImageItem[]>([]);
@@ -391,7 +393,9 @@ export default function ScreenshotUploadPage() {
         ...row,
         originalUsername: prior?.originalUsername ?? row.username,
         originalRawAmount: prior?.originalRawAmount ?? row.rawAmount,
-        manualPercentage: prior?.manualPercentage,
+        manualPercentage: prior?.manualPercentage !== undefined
+          ? prior.manualPercentage
+          : String(row.embeddedPercentage ?? 0),
         manualCommissionPercent: prior?.manualCommissionPercent,
         verified: prior?.verified ?? false,
       };
@@ -405,7 +409,6 @@ export default function ScreenshotUploadPage() {
           ? {
               ...row,
               [field]: value,
-              ...(field === "username" ? { manualPercentage: undefined } : {}),
               ...(field === "rawAmount" ? { amount: parseClientPL(value) } : {}),
               verified: false,
               issues:
@@ -718,9 +721,11 @@ export default function ScreenshotUploadPage() {
       link.download = fileName;
       link.click();
       URL.revokeObjectURL(downloadUrl);
+      toast("success", "Invoice saved and downloaded.");
       router.push("/invoices");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not save and download the invoice.");
+      toast("error", error instanceof Error ? error.message : "Could not save and download the invoice.");
     } finally {
       setPersistingScreenshots(false);
     }

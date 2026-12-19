@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, LoaderCircle, Shield, Trash2, UserPlus, X } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 
 type SessionInfo = { name: string; role: "superadmin" | "admin" };
 type AppUserRow = { id: string; name: string; role: "superadmin" | "admin"; createdAt: string };
@@ -14,6 +15,7 @@ function displayDate(value: string) {
 }
 
 export default function AdminsPage() {
+  const toast = useToast();
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [users, setUsers] = useState<AppUserRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +63,7 @@ export default function AdminsPage() {
     event.preventDefault();
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
+      toast("error", "Passwords do not match.");
       return;
     }
     setSaving(true);
@@ -77,8 +80,10 @@ export default function AdminsPage() {
       setPassword("");
       setConfirmPassword("");
       await loadUsers();
+      toast("success", "Admin created successfully.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create this admin.");
+      toast("error", reason instanceof Error ? reason.message : "Could not create this admin.");
     } finally {
       setSaving(false);
     }
@@ -93,8 +98,10 @@ export default function AdminsPage() {
       const result = await response.json() as { success: boolean; message?: string };
       if (!response.ok || !result.success) throw new Error(result.message || "Could not remove this admin.");
       await loadUsers();
+      toast("success", `${user.name} was removed.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not remove this admin.");
+      toast("error", reason instanceof Error ? reason.message : "Could not remove this admin.");
     } finally {
       setRemovingId(null);
     }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import { Search, Plus, Pencil, Trash2, Users, X, LoaderCircle, CircleAlert, CheckCircle2 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 
 type IDRecord = {
   _id: string;
@@ -22,6 +23,7 @@ function formatDate(value: string) {
 }
 
 export default function IDMasterPage() {
+  const toast = useToast();
   const [ids, setIds] = useState<IDRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -76,9 +78,11 @@ export default function IDMasterPage() {
       if (!response.ok || !result.success) throw new Error(result.message || "Could not save ID");
       setDialogOpen(false);
       setFeedback({ type: "success", message: editing ? "ID updated successfully." : "ID added successfully." });
+      toast("success", editing ? "ID updated successfully." : "ID added successfully.");
       await loadIDs(search.trim());
     } catch (error) {
       setFeedback({ type: "error", message: error instanceof Error ? error.message : "Could not save ID." });
+      toast("error", error instanceof Error ? error.message : "Could not save ID.");
     } finally { setSaving(false); }
   }
 
@@ -89,9 +93,11 @@ export default function IDMasterPage() {
       const result = (await response.json()) as ApiResult;
       if (!response.ok || !result.success) throw new Error(result.message || "Could not delete ID");
       setFeedback({ type: "success", message: `${item.idName} was deleted.` });
+      toast("success", `${item.idName} was deleted.`);
       await loadIDs(search.trim());
     } catch (error) {
       setFeedback({ type: "error", message: error instanceof Error ? error.message : "Could not delete ID." });
+      toast("error", error instanceof Error ? error.message : "Could not delete ID.");
     }
   }
 

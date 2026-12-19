@@ -1,6 +1,7 @@
 import type { Worker } from "tesseract.js";
 import {
   classifyUsernameBand,
+  extractEmbeddedUsernamePercentage,
   parseClientPL,
   parseTesseractTsv,
   validateUsernameCell,
@@ -412,7 +413,8 @@ export async function extractScreenshotTable(input: {
       }
     }
 
-    const username = validateUsernameCell(usernameOcr.text);
+    const embeddedUsername = extractEmbeddedUsernamePercentage(usernameOcr.text);
+    const username = validateUsernameCell(embeddedUsername.username);
     const rawAmount = amountOcr.text.trim().replace(/\s+/g, "");
     const amount = parseClientPL(rawAmount);
     const preview = makeRowPreview(prepared.preview, band.top, band.bottom);
@@ -470,7 +472,8 @@ export async function extractScreenshotTable(input: {
     }
 
     rows.push({
-      username: username.username,
+      username: embeddedUsername.username,
+      embeddedPercentage: embeddedUsername.percentage,
       rawAmount,
       amount,
       usernameConfidence: usernameOcr.confidence,

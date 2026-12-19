@@ -8,6 +8,7 @@ import {
   FileText, LockKeyhole, Search, Share2, ShieldCheck, X,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
+import { useToast } from "@/components/ToastProvider";
 import { createExcelBlob, createPdfBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
 
 type ReportRow = {
@@ -118,6 +119,7 @@ function ReportExportButtons({ reportId, exporting, onDownload, onShare, compact
 }
 
 export default function ReportHistoryPage() {
+  const toast = useToast();
   const [titleQuery, setTitleQuery] = useState("");
   const [dateQuery, setDateQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -213,8 +215,10 @@ export default function ReportHistoryPage() {
       const filename = filenameForReport(exportReport, format);
       downloadBlob(blob, filename);
       setSuccess(`Downloaded ${filename}.`);
+      toast("success", `Downloaded ${filename}.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the export.");
+      toast("error", reason instanceof Error ? reason.message : "Could not create the export.");
     } finally { setExporting(null); }
   }
 
@@ -230,13 +234,16 @@ export default function ReportHistoryPage() {
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title: report.title, text: `ID Hisab report for ${report.reportDate}` });
         setSuccess(`Shared ${filename}.`);
+        toast("success", `Shared ${filename}.`);
       } else {
         downloadBlob(blob, filename);
         setSuccess(`${filename} downloaded. Attach it to your email or messaging app to share.`);
+        toast("success", `${filename} downloaded.`);
       }
     } catch (reason) {
       if (reason instanceof Error && reason.name === "AbortError") return;
       setError(reason instanceof Error ? reason.message : "Could not share the report.");
+      toast("error", reason instanceof Error ? reason.message : "Could not share the report.");
     } finally { setExporting(null); }
   }
 
@@ -265,6 +272,7 @@ export default function ReportHistoryPage() {
       setVerifyTarget(null);
       setVerifierToken("");
       setSuccess(`Report verified by ${result.data.verifiedBy ?? "authorized verifier"}.`);
+      toast("success", "Report verified successfully.");
       setPage((current) => current);
       const params = new URLSearchParams({ page: String(page), limit: "10", status: statusFilter });
       if (titleQuery.trim()) params.set("q", titleQuery.trim());
@@ -274,6 +282,7 @@ export default function ReportHistoryPage() {
       if (refreshed.ok && refreshedResult.success && Array.isArray(refreshedResult.data)) setReports(refreshedResult.data);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not verify report.");
+      toast("error", reason instanceof Error ? reason.message : "Could not verify report.");
     } finally { setVerifying(false); }
   }
 

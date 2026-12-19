@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, Bot, CheckCircle2, Database, RotateCcw, ShieldCheck, SlidersHorizontal, Upload } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
-import { DEFAULT_TABLE_COORDINATES, type NormalizedColumnCoordinates } from "@/lib/ocr-parser";
+import { DEFAULT_TABLE_COORDINATES, isLegacyDefaultTableCoordinates, type NormalizedColumnCoordinates } from "@/lib/ocr-parser";
 import { validateTableCoordinates } from "@/lib/table-layout";
 
 export default function SettingsPage() {
@@ -29,7 +29,11 @@ export default function SettingsPage() {
         const stored = localStorage.getItem("id-hisab-table-coordinates");
         if (stored) {
           const parsed = JSON.parse(stored) as NormalizedColumnCoordinates;
-          if (validateTableCoordinates(parsed)) setCoords(parsed);
+          if (validateTableCoordinates(parsed)) {
+            const coordinates = isLegacyDefaultTableCoordinates(parsed) ? DEFAULT_TABLE_COORDINATES : parsed;
+            if (coordinates !== parsed) localStorage.setItem("id-hisab-table-coordinates", JSON.stringify(coordinates));
+            setCoords(coordinates);
+          }
         }
       } catch {
         /* ignore invalid stored JSON */

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { appAuthConfigured, createAppSession, setAppSessionCookie, validateAppAccessToken } from "@/lib/app-auth";
+import { appAuthConfigured, createAppSession, setAppSessionCookie } from "@/lib/app-auth";
+import { authenticateAppUser } from "@/lib/app-users";
+import { classifyMongoError } from "@/lib/mongodb";
 import { readJsonBody } from "@/lib/request-validation";
 
 export async function POST(request: NextRequest) {
@@ -14,11 +16,23 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, message: body.success ? "Invalid sign-in request." : body.message }, { status: body.success ? 400 : body.status });
   }
 
-  if (!validateAppAccessToken((body.data as Record<string, unknown>).token)) {
-    return NextResponse.json({ success: false, message: "The access key is incorrect." }, { status: 401 });
+  const payload = body.data as Record<string, unknown>;
+  const name = typeof payload.name === "string" ? payload.name : "";
+  const password = typeof payload.password === "string" ? payload.password : "";
+  if (!name.trim() || !password) {
+    return NextResponse.json({ success: false, message: "Enter your name and password." }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
 
-  const response = NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
-  setAppSessionCookie(response, createAppSession());
-  return response;
+  try {
+    const user = await authenticateAppUser(name, password);
+    if (!user) {
+      return NextResponse.json({ success: false, message: "The name or password is incorrect." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    const response = NextResponse.json({ success: true, data: { name: user.name, role: user.role } }, { headers: { "Cache-Control": "no-store" } });
+    setAppSessionCookie(response, createAppSession({ role: user.role, userId: String(user._id), name: user.name }));
+    return response;
+  } catch (error) {
+    const message = error instanceof Error && /SUPER_ADMIN/.test(error.message) ? error.message : classifyMongoError(error);
+    return NextResponse.json({ success: false, message }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
 }

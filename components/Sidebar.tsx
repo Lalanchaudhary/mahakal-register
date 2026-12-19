@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
   FileText,
@@ -9,13 +9,37 @@ import {
   Menu,
   X,
   LogOut,
+  Shield,
 } from "lucide-react";
 
-const menuItems = [{ name: "Invoices", icon: FileText, href: "/invoices" }];
+type SessionInfo = { name: string; role: "superadmin" | "admin" };
+
+const menuItems: Array<{ name: string; icon: typeof FileText; href: string; roles: Array<SessionInfo["role"]> }> = [
+  { name: "Invoices", icon: FileText, href: "/invoices", roles: ["superadmin", "admin"] },
+  { name: "Admins", icon: Shield, href: "/admins", roles: ["superadmin"] },
+];
 
 export default function Sidebar() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [session, setSession] = useState<SessionInfo | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/auth/session", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json() as { success: boolean; data?: SessionInfo };
+        if (active && response.ok && result.success && result.data) setSession(result.data);
+      })
+      .catch(() => {
+        /* Navigation still works if the session label cannot be loaded. */
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const visibleItems = menuItems.filter((item) => !session || item.roles.includes(session.role));
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -41,7 +65,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="sidebar-scroll flex-1 space-y-1 overflow-y-auto px-3">
-        {menuItems.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
 
           return (
@@ -63,6 +87,10 @@ export default function Sidebar() {
       </nav>
 
       <div className="border-t border-white/10 p-3">
+        {session && <div className="px-4 py-2">
+          <p className="truncate text-sm font-semibold text-white">{session.name}</p>
+          <p className="text-[11px] uppercase tracking-wide text-gray-400">{session.role === "superadmin" ? "Super admin" : "Admin"}</p>
+        </div>}
         <button onClick={() => void signOut()} className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm text-gray-400 hover:bg-white/5 hover:text-white">
           <LogOut size={19} />
           Sign out

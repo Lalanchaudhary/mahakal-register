@@ -484,6 +484,12 @@ export default function DailyHisabPage() {
         if (!response.ok || !result.success || !result.data) throw new Error(result.message || "Could not save report.");
       }
       hydrateReport(result.data);
+      let pdfWarning = "";
+      try {
+        await saveUpdatedPdf(result.data);
+      } catch (reason) {
+        pdfWarning = reason instanceof Error ? reason.message : "Could not save the updated invoice PDF.";
+      }
       if (isNew) sessionStorage.removeItem(IMPORT_KEY);
       await refreshReports();
       setSuccess(targetStatus === "finalized"
@@ -491,6 +497,7 @@ export default function DailyHisabPage() {
         : result.data.status === "finalized"
           ? "Changes saved. An audit entry was added to this finalized report."
           : "Draft saved successfully.");
+      if (pdfWarning) setError(`Report changes were saved, but the updated PDF could not be saved: ${pdfWarning}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save report.");
     } finally { setSaving(false); }
@@ -552,6 +559,44 @@ export default function DailyHisabPage() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
     }
+  }
+
+  async function saveUpdatedPdf(report: SavedReport) {
+    const exportReport: ExportReport = {
+      title: report.title,
+      clientName: report.clientName,
+      reportDate: report.reportDate,
+      reportNumber: report._id,
+      businessName: businessBrand.businessName,
+      businessAddress: businessBrand.address,
+      businessContact: businessBrand.contactDetails,
+      logoDataUrl: businessBrand.logoDataUrl,
+      rows: report.rows.map((row) => ({
+        idName: row.idName,
+        percentage: row.percentage,
+        percentageUsed: row.percentageUsed,
+        commissionPercent: row.commissionPercent,
+        clientPLPositive: row.clientPLPositive ?? null,
+        clientPLNegative: row.clientPLNegative ?? null,
+        afterPercentage: row.afterPercentage ?? null,
+        commissionAmount: row.commissionAmount ?? null,
+        settlementAmount: row.settlementAmount ?? null,
+      })),
+    };
+    const pdf = await createPdfBlob(exportReport);
+    const pdfDataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("Could not prepare the updated invoice PDF."));
+      reader.readAsDataURL(pdf);
+    });
+    const response = await fetch(`/api/reports/${report._id}/pdf`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pdfDataUrl, fileName: filenameForReport(exportReport, "pdf") }),
+    });
+    const result = await response.json() as ApiResult<unknown>;
+    if (!response.ok || !result.success) throw new Error(result.message || "Could not save the updated invoice PDF.");
   }
 
   return (

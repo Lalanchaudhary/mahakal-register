@@ -28,6 +28,7 @@ import OcrReviewTable, { type OcrReviewRow } from "@/components/OcrReviewTable";
 import TableCalibrationModal from "@/components/TableCalibrationModal";
 import {
   DEFAULT_TABLE_COORDINATES,
+  isLegacyDefaultTableCoordinates,
   DEFAULT_USERNAME_PATTERN,
   EXPLICIT_PERCENT_MARKER_PATTERN,
   groupDuplicateRows,
@@ -184,7 +185,11 @@ export default function ScreenshotUploadPage() {
       const stored = localStorage.getItem("id-hisab-table-coordinates");
       if (stored) {
         const parsed = JSON.parse(stored) as NormalizedColumnCoordinates;
-        if (validateTableCoordinates(parsed)) timer = window.setTimeout(() => setTableCoordinates(parsed), 0);
+        if (validateTableCoordinates(parsed)) {
+          const coordinates = isLegacyDefaultTableCoordinates(parsed) ? DEFAULT_TABLE_COORDINATES : parsed;
+          if (coordinates !== parsed) localStorage.setItem("id-hisab-table-coordinates", JSON.stringify(coordinates));
+          timer = window.setTimeout(() => setTableCoordinates(coordinates), 0);
+        }
       }
     } catch {
       /* Invalid local layout settings fall back to built-in normalized layout. */

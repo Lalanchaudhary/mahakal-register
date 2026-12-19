@@ -59,6 +59,22 @@ export async function GET(_request: NextRequest, { params }: Context) {
   }
 }
 
+export async function DELETE(request: NextRequest, { params }: Context) {
+  const authError = requireAppAuth(request, true);
+  if (authError) return authError;
+  const { id } = await params;
+  if (!mongoose.isValidObjectId(id)) return NextResponse.json({ success: false, message: "Report not found." }, { status: 404 });
+  try {
+    await connectDB();
+    const report = await DailyHisabReport.findByIdAndDelete(id);
+    if (!report) return NextResponse.json({ success: false, message: "Report not found." }, { status: 404 });
+    return NextResponse.json({ success: true, message: "Invoice deleted." });
+  } catch (error) {
+    console.error("DELETE Daily Hisab report error:", error);
+    return NextResponse.json({ success: false, message: "Could not delete this invoice." }, { status: 500 });
+  }
+}
+
 export async function PUT(request: NextRequest, { params }: Context) {
   const authError = requireAppAuth(request, true);
   if (authError) return authError;

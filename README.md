@@ -22,9 +22,9 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## Authentication and production secrets
 
-Set `APP_ACCESS_TOKEN` to a randomly generated secret of at least 32 characters before deploying. It protects every application page and database API. A successful sign-in creates an eight-hour, signed, `HttpOnly`, `SameSite=Strict` session cookie; production cookies use `Secure`. The token and MongoDB URI are server-only. Never add a `NEXT_PUBLIC_` prefix.
+Set `APP_ACCESS_TOKEN` to a randomly generated secret of at least 32 characters before deploying. It signs every session cookie and protects application pages and database APIs. A successful sign-in creates an eight-hour, signed, `HttpOnly`, `SameSite=Strict` session cookie; production cookies use `Secure`. The token and MongoDB URI are server-only. Never add a `NEXT_PUBLIC_` prefix.
 
-The current access key is a **shared administrator credential**. It provides one admin role, not named accounts, per-user permissions, MFA, or individual audit identity. For deployments that need those controls, connect an identity provider and replace the shared-key login before inviting multiple operators. Configure edge or reverse-proxy rate limiting on `/api/auth/login` and serve the app only over HTTPS.
+Sign-in uses a name and password. The first **super admin** is created from `SUPER_ADMIN_NAME` and `SUPER_ADMIN_PASSWORD`. If the password is unset, the default name is `superadmin` and the first password is `APP_ACCESS_TOKEN`. The super admin can create **admins** with a name and password. Admins can run invoices, daily hisab, OCR, and reports. They cannot create or remove admins. This is still a shared-role model: it does not add per-user permissions, MFA, or individual audit identity. Configure edge or reverse-proxy rate limiting on `/api/auth/login` and serve the app only over HTTPS.
 
 Use an Atlas database user with only the required database permissions, enable TLS, restrict the Atlas network access list to the application, and store all secrets in the host's secret manager. Back up the database before deployment.
 
@@ -36,7 +36,7 @@ The verifier token is sent only in the verification request's authorization head
 
 ## Deployment checklist
 
-1. Set `MONGODB_URI`, `APP_ACCESS_TOKEN`, `REPORT_VERIFIER_TOKEN`, and `REPORT_VERIFIER_NAME` in the deployment secret manager.
+1. Set `MONGODB_URI`, `APP_ACCESS_TOKEN`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD`, `REPORT_VERIFIER_TOKEN`, and `REPORT_VERIFIER_NAME` in the deployment secret manager.
 2. Use an Atlas TLS connection string and restrict the cluster network access list and database user's permissions.
 3. Deploy behind HTTPS, configure login rate limiting at the host or reverse proxy, and rotate both access tokens if an operator leaves.
 4. Run `npm ci`, `npm test`, `npx tsc --noEmit`, `npm run lint`, and `npm run build` in the deployment pipeline.

@@ -13,11 +13,16 @@ export type NormalizedColumnCoordinates = {
   tableBottom?: number;
 };
 export const DEFAULT_TABLE_COORDINATES: NormalizedColumnCoordinates = {
-  username: { left: 0.008, right: 0.216 },
-  clientPL: { left: 0.357, right: 0.465 },
+  username: { left: 0.005, right: 0.44 },
+  clientPL: { left: 0.775, right: 0.995 },
   tableTop: 0,
   tableBottom: 1,
 };
+
+export function isLegacyDefaultTableCoordinates(value: NormalizedColumnCoordinates) {
+  return value.username.left === 0.008 && value.username.right === 0.216
+    && value.clientPL.left === 0.357 && value.clientPL.right === 0.465;
+}
 
 export type NormalizedRowBox = {
   top: number;

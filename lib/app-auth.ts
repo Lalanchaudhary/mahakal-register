@@ -6,15 +6,21 @@ import {
   createAppSession,
   validateAppAccessToken,
   validateAppSession,
+  type AppSessionClaims,
 } from "./app-auth-crypto";
 
 export { APP_SESSION_TTL_SECONDS, appAuthConfigured, createAppSession, validateAppAccessToken, validateAppSession };
+export type { AppSessionClaims };
 
 export const APP_SESSION_COOKIE = process.env.NODE_ENV === "production"
   ? "__Host-id-hisab-session"
   : "id-hisab-session";
-export function requestHasValidAppSession(request: NextRequest) {
+export function readAppSession(request: NextRequest) {
   return validateAppSession(request.cookies.get(APP_SESSION_COOKIE)?.value);
+}
+
+export function requestHasValidAppSession(request: NextRequest) {
+  return readAppSession(request) !== null;
 }
 
 export function requireAppAuth(request: NextRequest, mutation = false) {
@@ -26,6 +32,15 @@ export function requireAppAuth(request: NextRequest, mutation = false) {
   }
   if (mutation && request.headers.get("origin") !== request.nextUrl.origin) {
     return NextResponse.json({ success: false, message: "Request origin could not be verified." }, { status: 403 });
+  }
+  return null;
+}
+
+export function requireSuperAdmin(request: NextRequest, mutation = false) {
+  const authError = requireAppAuth(request, mutation);
+  if (authError) return authError;
+  if (readAppSession(request)?.role !== "superadmin") {
+    return NextResponse.json({ success: false, message: "Only the super admin can manage admins. Admins can perform operations only." }, { status: 403 });
   }
   return null;
 }

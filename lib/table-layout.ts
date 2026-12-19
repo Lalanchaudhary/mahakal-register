@@ -652,7 +652,30 @@ export function resolveColumnBoundaries(input: {
   };
 
   if (!input.header) {
-    return { ...fallback, source: "configured-fallback" };
+    const { verticalRules, width } = input;
+    const userCenter = ((coords.username.left + coords.username.right) / 2) * width;
+    const clientCenter = ((coords.clientPL.left + coords.clientPL.right) / 2) * width;
+    const userRight = verticalRules.find((x) => x >= userCenter);
+    const clientLeft = verticalRules.filter((x) => x <= clientCenter).at(-1);
+    const clientRight = verticalRules.find((x) => x > clientCenter);
+
+    return {
+      username: {
+        left: fallback.username.left,
+        right: userRight !== undefined && userRight > fallback.username.left
+          ? userRight
+          : fallback.username.right,
+      },
+      clientPL: {
+        left: clientLeft !== undefined && clientLeft < fallback.clientPL.right
+          ? clientLeft
+          : fallback.clientPL.left,
+        right: clientRight !== undefined && clientRight > fallback.clientPL.left
+          ? clientRight
+          : fallback.clientPL.right,
+      },
+      source: "configured-fallback",
+    };
   }
 
   const { header, verticalRules, width, height, gray } = input;

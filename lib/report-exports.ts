@@ -146,113 +146,309 @@ export async function createExcelBlob(report: ExportReport) {
   return new Blob([new Uint8Array(zipped).buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 
+
+
 export async function createPdfBlob(report: ExportReport) {
-  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-  const document = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+
+  const document = new jsPDF({
+    orientation: "landscape",
+    unit: "mm",
+    format: "a4",
+    compress: true,
+  });
+
   const totals = reportTotals(report);
   const businessName = report.businessName?.trim() || "ID Hisab Manager";
+  const pageWidth = document.internal.pageSize.getWidth();
+  const pageHeight = document.internal.pageSize.getHeight();
+
+  const left = 8;
+  const right = pageWidth - 8;
+
+  // BUSINESS LOGO
   if (report.logoDataUrl && /^data:image\/(png|jpeg);base64,/i.test(report.logoDataUrl)) {
-    try { document.addImage(report.logoDataUrl, /^data:image\/png/i.test(report.logoDataUrl) ? "PNG" : "JPEG", 10, 8, 18, 18); } catch { /* Invalid logos do not block a report export. */ }
+    try {
+      document.addImage(
+        report.logoDataUrl,
+        /^data:image\/png/i.test(report.logoDataUrl) ? "PNG" : "JPEG",
+        left,
+        7,
+        15,
+        15
+      );
+    } catch {
+      // Ignore invalid logo
+    }
   }
+
+  // BUSINESS NAME
+  const textX = report.logoDataUrl ? 27 : left;
+
+  document.setFont("helvetica", "bold");
+  document.setFontSize(16);
+  document.setTextColor(15, 32, 57);
+  document.text(businessName, textX, 13, { maxWidth: 115 });
+
+  document.setFont("helvetica", "bold");
+  document.setFontSize(9);
+  document.setTextColor(65, 75, 90);
+
+  let infoY = 20;
+
+  if (report.businessAddress) {
+    document.text(report.businessAddress, textX, infoY, {
+      maxWidth: 110,
+    });
+    infoY += 5;
+  }
+
+  if (report.businessContact) {
+    document.text(report.businessContact, textX, infoY, {
+      maxWidth: 110,
+    });
+  }
+
+  // REPORT DETAILS
   document.setFont("helvetica", "bold");
   document.setFontSize(14);
   document.setTextColor(15, 32, 57);
-  document.text(businessName, report.logoDataUrl ? 32 : 10, 14, { maxWidth: 180 });
-  document.setFont("helvetica", "normal");
-  document.setFontSize(8);
-  document.setTextColor(90, 101, 115);
-  let headerY = 19;
-  if (report.businessAddress) { document.text(report.businessAddress, report.logoDataUrl ? 32 : 10, headerY); headerY += 4; }
-  if (report.businessContact) { document.text(report.businessContact, report.logoDataUrl ? 32 : 10, headerY); headerY += 4; }
-  document.setFont("helvetica", "bold");
-  document.setFontSize(13);
-  document.setTextColor(15, 32, 57);
-  document.text(report.title, 205, 13, { align: "right", maxWidth: 180 });
-  document.setFont("helvetica", "normal");
-  document.setFontSize(8);
-  document.setTextColor(90, 101, 115);
-  document.text(`Report no. ${report.reportNumber || report.reportDate}`, 205, 18, { align: "right" });
-  document.text(`Report date: ${report.reportDate}`, 205, 22, { align: "right" });
-  document.text(`Client: ${report.clientName?.trim() || "—"}`, 205, 26, { align: "right" });
 
-  const summaryY = Math.max(30, headerY + 3);
-  document.setFont("helvetica", "normal");
-  document.setFontSize(8);
-  document.setTextColor(90, 101, 115);
-  document.text(report.title, 10, summaryY - 3, { maxWidth: 180 });
+  document.text(report.title, right, 11, {
+    align: "right",
+    maxWidth: 155,
+  });
+
+  document.setFont("helvetica", "bold");
+  document.setFontSize(9);
+  document.setTextColor(65, 75, 90);
+
+  document.text(
+    `Report No. ${report.reportNumber || report.reportDate}`,
+    right,
+    18,
+    { align: "right" }
+  );
+
+  document.text(`Date: ${report.reportDate}`, right, 23, {
+    align: "right",
+  });
+
+  document.text(`Client: ${report.clientName?.trim() || "—"}`, right, 28, {
+    align: "right",
+  });
+
+  // SUMMARY CARDS
   const summaryItems = [
     ["TOTAL POSITIVE AMOUNT", amountText(totals.clientPLPositive)],
     ["TOTAL NEGATIVE AMOUNT", negativeAmountText(totals.clientPLNegative)],
     ["TOTAL COMMISSION", amountText(totals.commissionAmount)],
     ["NET SETTLEMENT", amountText(totals.settlementAmount)],
   ];
+
+  const cardY = 33;
+  const cardWidth = (pageWidth - 16 - 12) / 4;
+  const cardHeight = 16;
+
   summaryItems.forEach(([label, value], index) => {
-    const x = 10 + index * 68;
-    document.setDrawColor(218, 225, 234);
-    document.setFillColor(248, 250, 252);
-    document.roundedRect(x, summaryY, 64, 15, 1.5, 1.5, "FD");
+    const x = left + index * (cardWidth + 4);
+
+    document.setDrawColor(170, 180, 195);
+    document.setFillColor(255, 245, 120);
+
+    document.roundedRect(
+      x,
+      cardY,
+      cardWidth,
+      cardHeight,
+      1.5,
+      1.5,
+      "FD"
+    );
+
     document.setFont("helvetica", "bold");
-    document.setFontSize(6.5);
-    document.setTextColor(90, 101, 115);
-    document.text(label, x + 3, summaryY + 5);
-    document.setFontSize(10);
+    document.setFontSize(8);
+    document.setTextColor(40, 45, 55);
+
+    document.text(label, x + 3, cardY + 5);
+
+    document.setFont("helvetica", "bold");
+    document.setFontSize(12);
     document.setTextColor(15, 32, 57);
-    document.text(value, x + 3, summaryY + 11.5);
+
+    document.text(value, x + 3, cardY + 12.5);
   });
 
+  // TABLE BODY
   const body = report.rows.map((row, index) => [
-    String(index + 1), printableUsername(row.idName), amountText(row.clientPLPositive), negativeAmountText(row.clientPLNegative),
-    `${row.percentageUsed ?? row.percentage}%`, amountText(row.afterPercentage), numberCell(row.clientPLNegative) > 0 ? `${row.commissionPercent}%` : "",
-    amountText(row.commissionAmount), amountText(row.settlementAmount),
-  ]);
-  body.push([
-    "", "TOTAL", amountText(totals.clientPLPositive), negativeAmountText(totals.clientPLNegative), "", amountText(totals.afterPercentage),
-    "", amountText(totals.commissionAmount), amountText(totals.settlementAmount),
+    String(index + 1),
+    printableUsername(row.idName),
+    amountText(row.clientPLPositive),
+    negativeAmountText(row.clientPLNegative),
+    `${row.percentageUsed ?? row.percentage}%`,
+    amountText(row.afterPercentage),
+    numberCell(row.clientPLNegative) > 0
+      ? `${row.commissionPercent}%`
+      : "",
+    amountText(row.commissionAmount),
+    amountText(row.settlementAmount),
   ]);
 
+  // TOTAL ROW
+  body.push([
+    "",
+    "TOTAL",
+    amountText(totals.clientPLPositive),
+    negativeAmountText(totals.clientPLNegative),
+    "",
+    amountText(totals.afterPercentage),
+    "",
+    amountText(totals.commissionAmount),
+    amountText(totals.settlementAmount),
+  ]);
+
+  const totalRowIndex = body.length - 1;
   const pageCountToken = "{total_pages_count_string}";
+
+  // PDF TABLE
   autoTable(document, {
     head: [HEADERS],
     body,
-    startY: summaryY + 21,
-    margin: { top: summaryY + 21, right: 10, bottom: 15, left: 10 },
+
+    startY: 53,
+
+    margin: {
+      top: 9,
+      right: 8,
+      bottom: 14,
+      left: 8,
+    },
+
     tableWidth: "auto",
+    showHead: "everyPage",
+    rowPageBreak: "avoid",
     theme: "grid",
-    styles: { font: "helvetica", fontSize: 7.2, cellPadding: 2, overflow: "ellipsize", valign: "middle", lineColor: [218, 225, 234], lineWidth: 0.15 },
-    headStyles: { fillColor: [23, 59, 102], textColor: [255, 255, 255], fontStyle: "bold", fontSize: 7.3 },
+
+    // BODY FONT
+    styles: {
+      font: "helvetica",
+      fontStyle: "bold",
+      fontSize: 10,
+      cellPadding: 2.2,
+      minCellHeight: 8,
+      overflow: "ellipsize",
+      valign: "middle",
+      textColor: [35, 42, 52],
+      lineColor: [160, 170, 185],
+      lineWidth: 0.2,
+    },
+
+    // HEADER DESIGN
+    headStyles: {
+      fillColor: [255, 235, 0],
+      textColor: [0, 0, 0],
+      fontStyle: "bold",
+      fontSize: 11,
+      minCellHeight: 10,
+      halign: "center",
+      valign: "middle",
+    },
+
+    // COLUMN WIDTHS
     columnStyles: {
       0: { cellWidth: 13, halign: "center" },
-      1: { cellWidth: 65, overflow: "linebreak" },
-      2: { cellWidth: 33, halign: "right" },
-      3: { cellWidth: 33, halign: "right" },
-      4: { cellWidth: 18, halign: "right" },
-      5: { cellWidth: 33, halign: "right" },
-      6: { cellWidth: 18, halign: "right" },
-      7: { cellWidth: 33, halign: "right" },
-      8: { cellWidth: 31, halign: "right" },
+      1: { cellWidth: 47, halign: "left" },
+      2: { cellWidth: 32, halign: "right" },
+      3: { cellWidth: 32, halign: "right" },
+      4: { cellWidth: 15, halign: "center" },
+      5: { cellWidth: 32, halign: "right" },
+      6: { cellWidth: 16, halign: "center" },
+      7: { cellWidth: 32, halign: "right" },
+      8: { cellWidth: 32, halign: "right" },
     },
+
+    // ROW COLORS AND TOTAL HIGHLIGHT
     didParseCell: (data) => {
-      if (data.row.index === body.length - 1 && data.section === "body") {
-        data.cell.styles.fontStyle = "bold";
-        data.cell.styles.fillColor = [235, 241, 248];
+      if (data.section !== "body") return;
+
+      // Alternate row colors
+      if (
+        data.row.index % 2 === 1 &&
+        data.row.index !== totalRowIndex
+      ) {
+        data.cell.styles.fillColor = [245, 249, 255];
       }
-      if (data.section === "body" && data.column.index >= 2 && data.column.index !== 4 && data.column.index !== 6) {
+
+      // TOTAL ROW
+      if (data.row.index === totalRowIndex) {
+        data.cell.styles.fillColor = [255, 235, 0];
+        data.cell.styles.fontStyle = "bold";
+        data.cell.styles.fontSize = 10;
+        data.cell.styles.textColor = [0, 0, 0];
+        data.cell.styles.minCellHeight = 10;
+      }
+
+      // NEGATIVE AMOUNTS IN RED
+      if (
+        data.column.index >= 2 &&
+        data.column.index !== 4 &&
+        data.column.index !== 6
+      ) {
         const value = String(data.cell.raw ?? "");
-        if (value.startsWith("-")) data.cell.styles.textColor = [180, 45, 55];
+
+        if (value.startsWith("-")) {
+          data.cell.styles.textColor = [190, 25, 40];
+        }
       }
     },
+
+    // FOOTER
     didDrawPage: (data) => {
-      const pageNumber = data.pageNumber;
+      document.setDrawColor(190, 198, 208);
+
+      document.line(
+        left,
+        pageHeight - 10,
+        right,
+        pageHeight - 10
+      );
+
+      document.setFont("helvetica", "bold");
+      document.setFontSize(9);
+      document.setTextColor(65, 75, 90);
+
+      document.text(businessName, left, pageHeight - 5);
+
+      document.setFont("helvetica", "bold");
       document.setFontSize(8);
-      document.setTextColor(110, 118, 129);
-      document.text(businessName, data.settings.margin.left, document.internal.pageSize.getHeight() - 6);
-      document.text("Confidential · Client settlement statement", document.internal.pageSize.getWidth() / 2, document.internal.pageSize.getHeight() - 6, { align: "center" });
-      document.text(`Page ${pageNumber} of ${pageCountToken}`, document.internal.pageSize.getWidth() - data.settings.margin.right, document.internal.pageSize.getHeight() - 6, { align: "right" });
+
+      document.text(
+        "Confidential - Client Settlement Statement",
+        pageWidth / 2,
+        pageHeight - 5,
+        { align: "center" }
+      );
+
+      document.text(
+        `Page ${data.pageNumber} of ${pageCountToken}`,
+        right,
+        pageHeight - 5,
+        { align: "right" }
+      );
     },
   });
-  if (typeof document.putTotalPages === "function") document.putTotalPages(pageCountToken);
+
+  if (typeof document.putTotalPages === "function") {
+    document.putTotalPages(pageCountToken);
+  }
+
   return document.output("blob");
 }
+
+
 
 export function filenameForReport(report: ExportReport, format: ExportFormat) {
   return exportFilename(report, format);

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, CalendarDays, Download, FileText, LoaderCircle, Plus, RefreshCw, Search, X } from "lucide-react";
+import { AlertCircle, CalendarDays, Download, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 
 type Invoice = {
@@ -25,6 +25,7 @@ export default function InvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [dateFilter, setDateFilter] = useState("");
 
@@ -35,7 +36,7 @@ export default function InvoicesPage() {
       const response = await fetch("/api/reports?limit=50", { cache: "no-store" });
       const result = await response.json() as { success: boolean; data?: Invoice[]; message?: string };
       if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.message || "Could not load invoices.");
-      setInvoices(result.data.filter((invoice) => Boolean(invoice.pdfFileName)));
+      setInvoices(result.data);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load invoices.");
     } finally {
@@ -75,6 +76,22 @@ export default function InvoicesPage() {
     }
   }
 
+  async function deleteInvoice(invoice: Invoice) {
+    if (!window.confirm(`Delete “${invoice.title}”${invoice.clientName ? ` for ${invoice.clientName}` : ""}? This also removes its saved PDF.`)) return;
+    setDeleting(invoice._id);
+    setError("");
+    try {
+      const response = await fetch(`/api/reports/${invoice._id}`, { method: "DELETE" });
+      const result = await response.json() as { success: boolean; message?: string };
+      if (!response.ok || !result.success) throw new Error(result.message || "Could not delete this invoice.");
+      setInvoices((current) => current.filter((item) => item._id !== invoice._id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete this invoice.");
+    } finally {
+      setDeleting(null);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#f6f7fb]">
       <Sidebar />
@@ -85,7 +102,7 @@ export default function InvoicesPage() {
         </header>
         <div className="mx-auto max-w-[1300px] p-4 sm:p-6 lg:p-8">
           <section className="dashboard-card overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 p-5"><h2 className="font-bold text-slate-900">Saved invoices</h2><p className="mt-1 text-sm text-slate-500">Invoices are saved with their PDF and can be downloaded again here.</p></div>
+            <div className="border-b border-slate-100 p-5"><h2 className="font-bold text-slate-900">Saved invoices</h2><p className="mt-1 text-sm text-slate-500">Open or edit saved invoices here. After editing, save a new PDF to download the updated version.</p></div>
             <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/60 p-4 sm:flex-row sm:items-center">
               <label className="relative block flex-1 sm:max-w-md">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -100,7 +117,7 @@ export default function InvoicesPage() {
             </div>
             {error && <div role="alert" className="m-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><AlertCircle size={16} />{error}<button className="ml-auto" onClick={() => setError("")} aria-label="Dismiss error"><X size={16} /></button></div>}
             {loading ? <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500"><LoaderCircle size={18} className="animate-spin" />Loading invoices...</div> : invoices.length === 0 ? <div className="px-5 py-16 text-center text-sm text-slate-500">No invoices saved yet. <Link href="/upload" className="font-semibold text-blue-700">Create your first invoice</Link>.</div> : filteredInvoices.length === 0 ? <div className="px-5 py-16 text-center text-sm text-slate-500">No invoices match these filters.</div> : (
-              <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-slate-50 text-[10px] font-bold tracking-wide text-slate-500"><tr><th className="px-5 py-3">NAME / INVOICE</th><th className="px-5 py-3">DATE</th><th className="px-5 py-3">IDS</th><th className="px-5 py-3 text-right">OPERATIONS</th></tr></thead><tbody>{filteredInvoices.map((invoice) => <tr key={invoice._id} className="border-t border-slate-100 hover:bg-slate-50/60"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{invoice.title}</p><p className="mt-1 text-xs text-slate-500">{invoice.clientName || ""}</p></td><td className="px-5 py-4 text-slate-700">{displayDate(invoice.reportDate)}</td><td className="px-5 py-4 text-slate-700">{invoice.numberOfIDs}</td><td className="px-5 py-4"><div className="flex justify-end gap-2"><Link href={`/daily-hisab?report=${encodeURIComponent(invoice._id)}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><FileText size={14} />Open</Link><button type="button" onClick={() => void downloadPdf(invoice)} disabled={downloading === invoice._id || !invoice.pdfFileName} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">{downloading === invoice._id ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}{invoice.pdfFileName ? "Download PDF" : "PDF unavailable"}</button></div></td></tr>)}</tbody></table></div>
+              <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-[10px] font-bold tracking-wide text-slate-500"><tr><th className="px-5 py-3">NAME / INVOICE</th><th className="px-5 py-3">DATE</th><th className="px-5 py-3">IDS</th><th className="px-5 py-3 text-right">OPERATIONS</th></tr></thead><tbody>{filteredInvoices.map((invoice) => <tr key={invoice._id} className="border-t border-slate-100 hover:bg-slate-50/60"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{invoice.title}</p><p className="mt-1 text-xs text-slate-500">{invoice.clientName || ""}</p></td><td className="px-5 py-4 text-slate-700">{displayDate(invoice.reportDate)}</td><td className="px-5 py-4 text-slate-700">{invoice.numberOfIDs}</td><td className="px-5 py-4"><div className="flex justify-end gap-2"><Link href={`/daily-hisab?report=${encodeURIComponent(invoice._id)}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={14} />Edit</Link><button type="button" onClick={() => void downloadPdf(invoice)} disabled={downloading === invoice._id || deleting === invoice._id || !invoice.pdfFileName} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">{downloading === invoice._id ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}{invoice.pdfFileName ? "Download PDF" : "PDF unavailable"}</button><button type="button" onClick={() => void deleteInvoice(invoice)} disabled={deleting === invoice._id || downloading === invoice._id} aria-label={`Delete ${invoice.title}`} className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50">{deleting === invoice._id ? <LoaderCircle size={14} className="animate-spin" /> : <Trash2 size={14} />}Delete</button></div></td></tr>)}</tbody></table></div>
             )}
             {!loading && <div className="flex justify-end border-t border-slate-100 p-3"><button type="button" onClick={() => void loadInvoices()} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"><RefreshCw size={13} />Refresh</button></div>}
           </section>

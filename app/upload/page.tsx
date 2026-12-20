@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageKeys } from "@/components/WorkspaceKeys";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -9,9 +10,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ChevronDown,
   Download,
-  FileSpreadsheet,
   LoaderCircle,
   Plus,
   RefreshCw,
@@ -31,7 +30,6 @@ import {
   DEFAULT_TABLE_COORDINATES,
   isLegacyDefaultTableCoordinates,
   DEFAULT_USERNAME_PATTERN,
-  EXPLICIT_PERCENT_MARKER_PATTERN,
   groupDuplicateRows,
   normalizeClientPL,
   normalizeUsername,
@@ -41,8 +39,10 @@ import {
   type ParsedScreenshotRow,
   type SkippedTableRow,
 } from "@/lib/ocr-parser";
-import { formatClientPLColumns, resolveIDPercentage, type IDPercentageMapping } from "@/lib/financial-calculations";
-import { createPdfBlob, filenameForReport, type ExportReport } from "@/lib/report-exports";
+import { sumMoney, resolveIDPercentage, type IDPercentageMapping } from "@/lib/financial-calculations";
+import { downloadInvoicePdf } from "@/lib/invoice-pdf";
+import { reviewCalculation } from "@/lib/invoice-settlement";
+import { InvoiceSettlement, useInvoiceSettlement } from "@/components/InvoiceSettlement";
 import { dailyHisabHeading } from "@/lib/daily-hisab";
 import { extractScreenshotTable, validateTableCoordinates } from "@/lib/table-ocr";
 
@@ -145,8 +145,10 @@ export default function ScreenshotUploadPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const imagesRef = useRef<ImageItem[]>([]);
   const [images, setImages] = useState<ImageItem[]>([]);
-  const [reportName, setReportName] = useState("MANOJ");
-  const [reportDate, setReportDate] = useState("");
+  const [reportName, setReportName] = useState("");
+  const settlement = useInvoiceSettlement(reportName);
+  const [committedId, setCommittedId] = useState("");
+  const savingRef = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [persistingScreenshots, setPersistingScreenshots] = useState(false);
@@ -154,12 +156,13 @@ export default function ScreenshotUploadPage() {
   const [progressLabel, setProgressLabel] = useState("Getting ready...");
   const [activeImage, setActiveImage] = useState(0);
   const [extractedRows, setExtractedRows] = useState<OcrReviewRow[]>([]);
+  const reportDate = extractedRows.length ? formatTodayForHeadline() : "";
   const [skippedRows, setSkippedRows] = useState<SkippedTableRow[]>([]);
   const [extractionWarnings, setExtractionWarnings] = useState<string[]>([]);
   // Preserve OCR diagnostics in component state for troubleshooting without displaying them in the daily review UI.
   void extractionWarnings;
   const [extractionErrors, setExtractionErrors] = useState<ExtractionError[]>([]);
-  const [pattern, setPattern] = useState(DEFAULT_USERNAME_PATTERN);
+  const pattern = DEFAULT_USERNAME_PATTERN;
   const [tableCoordinates, setTableCoordinates] = useState<NormalizedColumnCoordinates>(DEFAULT_TABLE_COORDINATES);
   const [calibratingImageId, setCalibratingImageId] = useState<string | null>(null);
   const [previewImageId, setPreviewImageId] = useState<string | null>(null);
@@ -167,17 +170,25 @@ export default function ScreenshotUploadPage() {
   const [manualSourceId, setManualSourceId] = useState("");
   const [manualUsername, setManualUsername] = useState("");
   const [manualAmount, setManualAmount] = useState("");
-  const [parserOpen, setParserOpen] = useState(false);
+
   const [notice, setNotice] = useState("");
   const [idMasterPercentages, setIDMasterPercentages] = useState<IDPercentageMapping[]>([]);
   const [masterLookupState, setMasterLookupState] = useState<"loading" | "ready" | "failed">("loading");
   const [masterLookupError, setMasterLookupError] = useState("");
 
+  usePageKeys({
+    canLeave: () => {
+      if (persistingScreenshots) return false;
+      const dirty = images.length || extractedRows.length || reportName || settlement.dirty || manualUsername || manualAmount;
+      return !!committedId || !dirty || window.confirm("Leave without saving this invoice?");
+    },
+  });
+
   useEffect(() => {
     imagesRef.current = images;
   }, [images]);
 
-  useEffect(() => setReportDate(formatTodayForHeadline()), []);
+
 
   useEffect(() => () => imagesRef.current.forEach((image) => URL.revokeObjectURL(image.preview)), []);
 
@@ -198,23 +209,6 @@ export default function ScreenshotUploadPage() {
     }
     return () => window.clearTimeout(timer);
   }, []);
-
-  async function fetchIDMaster() {
-    setMasterLookupState("loading");
-    setMasterLookupError("");
-    try {
-      const response = await fetch("/api/ids", { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" } });
-      const result = (await response.json()) as IDListResult;
-      if (!response.ok || !result.success || !Array.isArray(result.data)) {
-        throw new Error(result.message || "Could not load ID Master percentages.");
-      }
-      setIDMasterPercentages(result.data);
-      setMasterLookupState("ready");
-    } catch (error: unknown) {
-      setMasterLookupError(error instanceof Error ? error.message : "ID Master lookup failed.");
-      setMasterLookupState("failed");
-    }
-  }
 
   useEffect(() => {
     let active = true;
@@ -245,7 +239,8 @@ export default function ScreenshotUploadPage() {
   }, []);
 
   function effectiveRowPercentage(row: OcrReviewRow) {
-    if (row.manualPercentage !== undefined && row.manualPercentage.trim() !== "") {
+    if (row.manualPercentage !== undefined) {
+      if (!row.manualPercentage.trim()) return { percentage: null, source: null };
       const manualNum = Number(row.manualPercentage);
       if (Number.isFinite(manualNum) && manualNum >= 0 && manualNum <= 100) {
         return { percentage: row.manualPercentage.trim(), source: "Manual" as const };
@@ -262,36 +257,14 @@ export default function ScreenshotUploadPage() {
     [extractedRows],
   );
   const duplicateRows = useMemo(() => extractedRows.filter((row) => row.duplicateCount > 1).length, [extractedRows]);
-  const reviewCount = useMemo(
-    () =>
-      extractedRows.filter((row) => {
-        const pct = effectiveRowPercentage(row);
-        const known = idMasterPercentages.some(
-          (item) => item.idName.trim().toUpperCase() === row.username.trim().toUpperCase(),
-        );
-        return (
-          pct.percentage === null ||
-          formatClientPLColumns(row.rawAmount) === null ||
-          (masterLookupState === "ready" && !known)
-        );
-      }).length,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [extractedRows, idMasterPercentages, masterLookupState, pattern],
-  );
-
-  const canContinue =
-    extractedRows.length > 0 &&
-    duplicateRows === 0 &&
-    masterLookupState !== "loading" &&
-    !persistingScreenshots &&
-    extractedRows.every((row) => {
-      const pct = effectiveRowPercentage(row);
-      return (
-        validateUsernameCell(row.username).valid &&
-        formatClientPLColumns(row.rawAmount) !== null &&
-        pct.percentage !== null
-      );
-    });
+  const reviewed = extractedRows.map(row => {
+    const percentage = effectiveRowPercentage(row).percentage;
+    return reviewCalculation(row.username, row.rawAmount, percentage, row.manualCommissionPercent);
+  });
+  const reviewCount = reviewed.filter(row => !row).length;
+  const settlementTotal = sumMoney(reviewed.map(row => row?.settlementAmount ?? "0"));
+  const canContinue = extractedRows.length > 0 && !duplicateRows && !reviewCount &&
+    masterLookupState !== "loading" && !persistingScreenshots && !busy;
 
   const previewImage = images.find((image) => image.id === previewImageId) ?? null;
   const calibratingImage = images.find((image) => image.id === calibratingImageId) ?? null;
@@ -395,7 +368,7 @@ export default function ScreenshotUploadPage() {
         originalRawAmount: prior?.originalRawAmount ?? row.rawAmount,
         manualPercentage: prior?.manualPercentage !== undefined
           ? prior.manualPercentage
-          : String(row.embeddedPercentage ?? 0),
+          : row.embeddedPercentage == null ? undefined : String(row.embeddedPercentage),
         manualCommissionPercent: prior?.manualCommissionPercent,
         verified: prior?.verified ?? false,
       };
@@ -590,18 +563,31 @@ export default function ScreenshotUploadPage() {
     setAddRowOpen(false);
   }
 
-  function changeCoordinate(column: "username" | "clientPL", edge: "left" | "right", percent: number) {
-    const next = { ...tableCoordinates, [column]: { ...tableCoordinates[column], [edge]: percent / 100 } };
-    if (!validateTableCoordinates(next)) return;
-    setTableCoordinates(next);
-    localStorage.setItem("id-hisab-table-coordinates", JSON.stringify(next));
-  }
-
   async function continueToDailyHisab() {
-    if (!canContinue) return;
+    if (savingRef.current || (!committedId && !canContinue)) return;
+    savingRef.current = true;
     setPersistingScreenshots(true);
     setNotice("");
+    try {
+      if (committedId) {
+        await downloadInvoicePdf(committedId);
+        toast("success", "Invoice PDF downloaded.");
+        router.push("/invoices");
+        return;
+      }
+      const linkFields = settlement.payload(settlementTotal);
+      await submitInvoice(linkFields);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not save invoice";
+      setNotice(message);
+      toast("error", message);
+    } finally {
+      savingRef.current = false;
+      setPersistingScreenshots(false);
+    }
+  }
 
+  async function submitInvoice(linkFields: ReturnType<typeof settlement.payload>) {
     let screenshotIds: string[] = [];
     try {
       if (images.length > 0) {
@@ -647,88 +633,45 @@ export default function ScreenshotUploadPage() {
       };
     });
     const screenshotRefs = [...new Set(verifiedRows.flatMap((row) => row.screenshotRefs))];
-    const customerName = reportName.trim() || "MANOJ";
+    const customerName = settlement.account!.name;
     const reportDateISO = localDate();
     const title = dailyHisabHeading(`${customerName} JI`, reportDateISO);
-    try {
-      const saveResponse = await fetch("/api/reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          clientName: customerName,
-          reportDate: reportDateISO,
-          screenshotRefs,
-          screenshotIds,
-          status: "finalized",
-          rows: verifiedRows.map((row) => ({
-            rowId: row.id,
-            idName: row.idName,
-            originalIDName: row.originalIDName,
-            sourceClientPL: row.sourceClientPL,
-            originalClientPL: row.originalClientPL,
-            percentage: row.percentage,
-            originalPercentage: row.originalPercentage,
-            commissionPercent: row.commissionPercent,
-            percentageSource: row.percentageSource,
-            extractionMethod: row.extractionMethod,
-            verified: true,
-            ocrConfidence: row.ocrConfidence,
-            ocrIssues: row.ocrIssues,
-            screenshotRefs: row.screenshotRefs,
-          })),
-        }),
-      });
-      const saved = await saveResponse.json() as { success: boolean; data?: { _id: string; title: string; clientName: string; reportDate: string; rows: ExportReport["rows"] }; message?: string };
-      if (!saveResponse.ok || !saved.success || !saved.data) throw new Error(saved.message || "Could not save the invoice.");
+    const saveResponse = await fetch("/api/reports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        ...linkFields,
+        clientName: customerName,
+        reportDate: reportDateISO,
+        screenshotRefs,
+        screenshotIds,
+        status: "finalized",
+        rows: verifiedRows.map((row) => ({
+          rowId: row.id,
+          idName: row.idName,
+          originalIDName: row.originalIDName,
+          sourceClientPL: row.sourceClientPL,
+          originalClientPL: row.originalClientPL,
+          percentage: row.percentage,
+          originalPercentage: row.originalPercentage,
+          commissionPercent: row.commissionPercent,
+          percentageSource: row.percentageSource,
+          extractionMethod: row.extractionMethod,
+          verified: true,
+          ocrConfidence: row.ocrConfidence,
+          ocrIssues: row.ocrIssues,
+          screenshotRefs: row.screenshotRefs,
+        })),
+      }),
+    });
+    const saved = await saveResponse.json() as { success: boolean; data?: { _id: string }; message?: string };
+    if (!saveResponse.ok || !saved.success || !saved.data) throw new Error(saved.message || "Could not save the invoice.");
 
-      let brand: { businessName: string; address: string; contactDetails: string; logoDataUrl: string } | undefined;
-      try {
-        const settingsResponse = await fetch("/api/business-settings", { cache: "no-store" });
-        const settingsResult = await settingsResponse.json() as { success: boolean; data?: { businessName: string; address: string; contactDetails: string; logoDataUrl: string } };
-        if (settingsResult.success) brand = settingsResult.data;
-      } catch { /* Use the standard invoice branding if settings are temporarily unavailable. */ }
-      const exportReport: ExportReport = {
-        title: saved.data.title,
-        clientName: saved.data.clientName,
-        reportDate: saved.data.reportDate,
-        reportNumber: saved.data._id,
-        businessName: brand?.businessName,
-        businessAddress: brand?.address,
-        businessContact: brand?.contactDetails,
-        logoDataUrl: brand?.logoDataUrl,
-        rows: saved.data.rows,
-      };
-      const pdf = await createPdfBlob(exportReport);
-      const fileName = filenameForReport(exportReport, "pdf");
-      const pdfDataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Could not prepare the invoice PDF for saving."));
-        reader.readAsDataURL(pdf);
-      });
-      const pdfResponse = await fetch(`/api/reports/${saved.data._id}/pdf`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pdfDataUrl, fileName }),
-      });
-      const pdfResult = await pdfResponse.json() as { success: boolean; message?: string };
-      if (!pdfResponse.ok || !pdfResult.success) throw new Error(pdfResult.message || "Invoice was saved, but its PDF could not be saved.");
-
-      const downloadUrl = URL.createObjectURL(pdf);
-      const link = document.createElement("a");
-      link.href = downloadUrl;
-      link.download = fileName;
-      link.click();
-      URL.revokeObjectURL(downloadUrl);
-      toast("success", "Invoice saved and downloaded.");
-      router.push("/invoices");
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not save and download the invoice.");
-      toast("error", error instanceof Error ? error.message : "Could not save and download the invoice.");
-    } finally {
-      setPersistingScreenshots(false);
-    }
+    setCommittedId(saved.data._id);
+    await downloadInvoicePdf(saved.data._id);
+    toast("success", "Invoice saved and downloaded.");
+    router.push("/invoices");
   }
 
   return (
@@ -971,7 +914,7 @@ export default function ScreenshotUploadPage() {
           </section>
 
           {(extractedRows.length > 0 || skippedRows.length > 0 || extractionErrors.length > 0 || images.length > 0) && (
-            <section className="dashboard-card mt-6 overflow-hidden">
+            <section className="dashboard-card mt-6">
               <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:p-5">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1085,7 +1028,10 @@ export default function ScreenshotUploadPage() {
               {extractedRows.length === 0 && !busy && <p className="px-5 py-10 text-center text-sm text-slate-500">No account rows are ready yet. Add a screenshot to begin.</p>}
 
               {extractedRows.length > 0 && (
+                <fieldset className="min-w-0" disabled={persistingScreenshots || !!committedId}>
                 <OcrReviewTable
+                  settlement={settlement}
+                  settlementTotal={settlementTotal}
                   rows={extractedRows}
                   mappings={idMasterPercentages}
                   pattern={pattern}
@@ -1103,6 +1049,8 @@ export default function ScreenshotUploadPage() {
                   onAddRow={() => setAddRowOpen(true)}
                   onRemove={removeExtractedRow}
                 />
+                <InvoiceSettlement state={settlement} total={settlementTotal} />
+                </fieldset>
               )}
 
 
@@ -1110,20 +1058,20 @@ export default function ScreenshotUploadPage() {
                 <div className="flex flex-col gap-3 border-t border-gray-100 bg-white p-4 text-xs text-gray-500 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <span className="flex items-start gap-2">
                     <ShieldCheck size={15} className="mt-0.5 shrink-0 text-blue-600" />
-                    {duplicateRows
+                    {committedId ? "Invoice saved. Retry PDF without posting again." : masterLookupError && reviewCount ? masterLookupError : duplicateRows
                       ? `Resolve ${duplicateRows} repeated ID entr${duplicateRows === 1 ? "y" : "ies"} before continuing.`
                       : reviewCount
-                      ? `${reviewCount} row${reviewCount === 1 ? "" : "s"} need a valid ID, amount, or percentage before continuing.`
-                      : "Review the extracted values, then continue to the report workspace."}
+                      ? `${reviewCount} row${reviewCount === 1 ? "" : "s"} need a valid ID, amount, percentage or commission before continuing.`
+                      : "Review the invoice and settlement before saving."}
                   </span>
                   <button
                     type="button"
                     onClick={() => void continueToDailyHisab()}
-                    disabled={!canContinue}
+                    disabled={persistingScreenshots || (!committedId && !canContinue)}
                     className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
                   >
                     {persistingScreenshots && <LoaderCircle size={15} className="animate-spin" />}
-                    {persistingScreenshots ? "Saving invoice..." : "Save & Download PDF"}
+                    {persistingScreenshots ? "Processing..." : committedId ? "Retry PDF" : "Save & Download PDF"}
                     {!persistingScreenshots && <Download size={16} />}
                   </button>
                 </div>

@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
-import { requireAppAuth } from "@/lib/app-auth";
+import { invoiceScope, readAppSession, requireAppAuth } from "@/lib/app-auth";
 import { readJsonBody } from "@/lib/request-validation";
 import DailyHisabReport from "@/models/DailyHisabReport";
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   if (!mongoose.isValidObjectId(id)) return NextResponse.json({ success: false, message: "Report not found." }, { status: 404 });
   try {
     await connectDB();
-    const report = await DailyHisabReport.findById(id).select("+pdfDataUrl pdfFileName").lean();
+    const report = await DailyHisabReport.findOne({ _id: id, ...invoiceScope(request) }).select("+pdfDataUrl pdfFileName").lean();
     if (!report?.pdfDataUrl) return NextResponse.json({ success: false, message: "No saved PDF is available for this report." }, { status: 404 });
     const bytes = Buffer.from(report.pdfDataUrl.slice("data:application/pdf;base64,".length), "base64");
     const filename = (report.pdfFileName || "settlement-statement.pdf").replace(/[\r\n"\\]/g, "_");
@@ -40,7 +40,11 @@ export async function POST(request: NextRequest, { params }: Context) {
   if (pdfBytes.subarray(0, 5).toString() !== "%PDF-") return NextResponse.json({ success: false, message: "PDF file is invalid." }, { status: 400 });
   try {
     await connectDB();
-    const report = await DailyHisabReport.findByIdAndUpdate(id, { $set: { pdfDataUrl, pdfFileName: fileName, pdfSavedAt: new Date() } }, { new: true, projection: "_id pdfFileName pdfSavedAt" }).lean();
+    const report = await DailyHisabReport.findOneAndUpdate({
+      _id: id, ...invoiceScope(request),
+      $or: [{ partyAccountId: { $exists: false } }, { ownerAdminId: readAppSession(request)!.userId }],
+      ...(typeof values.version === "number" ? { __v: values.version } : {}),
+    }, { $set: { pdfDataUrl, pdfFileName: fileName, pdfSavedAt: new Date() } }, { new: true, projection: "_id pdfFileName pdfSavedAt" }).lean();
     if (!report) return NextResponse.json({ success: false, message: "Report not found." }, { status: 404 });
     return NextResponse.json({ success: true, data: report });
   } catch {

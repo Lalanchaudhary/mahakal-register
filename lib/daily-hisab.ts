@@ -176,6 +176,11 @@ export function validateRowsForFinalization(rows: IDailyHisabRow[]) {
 }
 
 export function makeReportSnapshot(report: {
+  partyAccountId?: string;
+  counterpartyAccountId?: string;
+  ledgerTransactionId?: string;
+  settlementDate?: string;
+  settlementNarration?: string;
   title: string;
   clientName?: string;
   reportDate: string;
@@ -194,6 +199,11 @@ export function makeReportSnapshot(report: {
     return { ...value, ocrIssues: [...value.ocrIssues], screenshotRefs: [...value.screenshotRefs] };
   });
   return {
+    partyAccountId: report.partyAccountId,
+    counterpartyAccountId: report.counterpartyAccountId,
+    ledgerTransactionId: report.ledgerTransactionId,
+    settlementDate: report.settlementDate,
+    settlementNarration: report.settlementNarration,
     title: report.title,
     clientName: report.clientName ?? "",
     reportDate: report.reportDate,

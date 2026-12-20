@@ -1,0 +1,46 @@
+.sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 420px;
+  background: white;
+  font-variant-numeric: tabular-nums;
+}
+.toolbar, .toolbar label, .toolbar button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toolbar { flex-wrap: wrap; padding: 7px 10px; column-gap: 14px; font-size: 13px; }
+.toolbar :is(select, input, button:not([title])) {
+  max-width: 220px;
+  padding: 6px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.toolbar button:disabled { opacity: .5; }
+.sheet :focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.grid { overflow: auto; flex: 1; }
+.grid table { width: 100%; min-width: 620px; table-layout: fixed; text-align: left; }
+.amount { width: 20%; }
+.grid thead { position: sticky; top: 0; z-index: 1; }
+.grid th, .grid td { padding: 5px 12px; overflow-wrap: anywhere; border-bottom: 1px solid #e2e8f0; }
+.grid th { background: #eaf0f7; font-size: 12px; }
+.grid thead tr:first-child th { background: #1e293b; color: white; letter-spacing: .08em; padding-block: 8px; }
+.grid thead span { font-weight: normal; }
+.grid tr:nth-child(even) td { background: #f8fafc; }
+.grid tbody tr:hover td { background: #eff6ff; }
+.grid tr > :nth-child(3), .grid th[colspan="2"] + th, .totals div + div { border-left: 1px solid #cbd5e1; }
+.grid tr > :nth-child(even):not([colspan]) { text-align: right; font-weight: 600; }
+.totals { display: grid; grid-template-columns: 1fr 1fr; background: #f1f5f9; border-top: 1px solid #cbd5e1; }
+.totals div { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 9px 12px; font-weight: 600; }
+@page balance { size: A4 landscape; margin: 10mm; }
+@media print {
+  .sheet { page: balance; display: block; height: auto; margin: 0; font-size: 9pt; print-color-adjust: exact; }
+  .toolbar { display: none; }
+  .grid { overflow: visible; }
+  .grid thead { position: static; display: table-header-group; }
+  .grid tr, .totals { break-inside: avoid; }
+  .grid td { padding-block: 3px; }
+}

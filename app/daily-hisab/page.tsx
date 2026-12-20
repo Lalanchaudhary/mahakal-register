@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageKeys } from "@/components/WorkspaceKeys";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -7,6 +8,7 @@ import {
   AlertCircle, Archive, CheckCircle2, Eye, FilePlus2, FileSpreadsheet, FileText, History, LoaderCircle,
   Plus, Save, Search, ShieldCheck, Trash2, X, Zap,
 } from "lucide-react";
+import { InvoiceSettlement, ReportParty, useInvoiceSettlement, type LinkedFields } from "@/components/InvoiceSettlement";
 import Sidebar from "@/components/Sidebar";
 import { useToast } from "@/components/ToastProvider";
 import { DEFAULT_USERNAME_PATTERN } from "@/lib/ocr-parser";
@@ -66,7 +68,7 @@ type AuditEntry = {
   after: AuditSnapshot;
 };
 
-type SavedReport = AuditSnapshot & {
+type SavedReport = AuditSnapshot & LinkedFields & {
   _id: string;
   createdAt: string;
   updatedAt: string;
@@ -170,6 +172,8 @@ export default function DailyHisabPage() {
   const [rows, setRows] = useState<DailyRow[]>([]);
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
+  const settlement = useInvoiceSettlement(clientName);
+  const [linked, setLinked] = useState(true);
   const [businessBrand, setBusinessBrand] = useState<{ businessName: string; address: string; contactDetails: string; logoDataUrl: string }>({ businessName: "ID Hisab Manager", address: "", contactDetails: "", logoDataUrl: "" });
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [pdfPreviewFilename, setPdfPreviewFilename] = useState("settlement-statement.pdf");
@@ -191,6 +195,30 @@ export default function DailyHisabPage() {
   const [success, setSuccess] = useState("");
 
   const screenshotRefs = useMemo(() => [...new Set(screenshotRefsText.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean))], [screenshotRefsText]);
+
+  const [edited, setEdited] = useState(false);
+  usePageKeys({
+    canLeave: () => !saving && (!(edited || settlement.dirty) || window.confirm("Leave without saving these invoice changes?")),
+  });
+
+  const loadSettlement = settlement.load;
+  const hydrateReport = useCallback((report: SavedReport) => {
+    setEdited(false);
+    loadSettlement(report);
+    setLinked(!!report.partyAccountId);
+    setReportId(report._id);
+    setTitle(report.title);
+    setClientName(report.clientName ?? "");
+    setReportDate(report.reportDate);
+    setScreenshotRefsText(report.screenshotRefs.join("\n"));
+    setScreenshotIds(report.screenshotIds ?? []);
+    setRows(report.rows.map((row) => ({ ...row, commissionPercent: row.commissionPercent ?? 7 })));
+    setStatus(report.status);
+    setAuditHistory(report.auditHistory ?? []);
+    setShowAudit(false);
+    setError("");
+    setSuccess("");
+  }, [loadSettlement]);
 
   const refreshReports = useCallback(async () => {
     const response = await fetch("/api/reports?limit=25", { cache: "no-store" });
@@ -230,9 +258,10 @@ export default function DailyHisabPage() {
           const transfer = JSON.parse(imported) as VerifiedImport;
           if (transfer.version === 1 && Array.isArray(transfer.rows) && transfer.rows.length) {
             const importedDate = transfer.reportDate ?? localDate();
+            setEdited(true);
             setReportDate(importedDate);
-            setClientName(transfer.reportName ?? "MANOJ");
-            setTitle(dailyHisabHeading(transfer.reportName ? `${transfer.reportName} JI` : "MANOJ JI", importedDate));
+            setClientName(transfer.reportName ?? "");
+            setTitle(dailyHisabHeading(transfer.reportName ? `${transfer.reportName} JI` : "", importedDate));
             setRows(transfer.rows.map((row) => ({
               rowId: row.id,
               idName: row.idName,
@@ -273,7 +302,7 @@ export default function DailyHisabPage() {
         .catch(() => { if (active) setError("ID Master lookup is unavailable. Percentage fallback uses the username parser."); });
     }, 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [refreshReports]);
+  }, [refreshReports, hydrateReport]);
 
   const duplicateNames = useMemo(() => {
     const counts = new Map<string, number>();
@@ -312,6 +341,7 @@ export default function DailyHisabPage() {
   });
 
   function updateRow(rowId: string, patch: Partial<DailyRow>, markUnverified = true) {
+    setEdited(true);
     setRows((current) => current.map((row) => row.rowId === rowId ? {
       ...row,
       ...patch,
@@ -340,16 +370,19 @@ export default function DailyHisabPage() {
   }
 
   function updateReportName(value: string) {
+    setEdited(true);
     setClientName(value);
     setTitle(dailyHisabHeading(value.trim() ? `${value.trim()} JI` : "", reportDate));
   }
 
   function updateReportDate(value: string) {
+    setEdited(true);
     setReportDate(value);
     setTitle(dailyHisabHeading(clientName.trim() ? `${clientName.trim()} JI` : "", value));
   }
 
   function addRow() {
+    setEdited(true);
     setRows((current) => [...current, makeEmptyRow()]);
     setError("");
     setSuccess("");
@@ -357,22 +390,8 @@ export default function DailyHisabPage() {
 
   function deleteRow(row: DailyRow) {
     if (!window.confirm(`Remove ${row.idName || "this blank row"} from the report?`)) return;
+    setEdited(true);
     setRows((current) => current.filter((item) => item.rowId !== row.rowId));
-  }
-
-  function hydrateReport(report: SavedReport) {
-    setReportId(report._id);
-    setTitle(report.title);
-    setClientName(report.clientName ?? "");
-    setReportDate(report.reportDate);
-    setScreenshotRefsText(report.screenshotRefs.join("\n"));
-    setScreenshotIds(report.screenshotIds ?? []);
-    setRows(report.rows.map((row) => ({ ...row, commissionPercent: row.commissionPercent ?? 7 })));
-    setStatus(report.status);
-    setAuditHistory(report.auditHistory ?? []);
-    setShowAudit(false);
-    setError("");
-    setSuccess("");
   }
 
   async function openReport(id: string) {
@@ -391,6 +410,9 @@ export default function DailyHisabPage() {
 
   function newReport() {
     if (rows.length && !window.confirm("Start a new report? Unsaved changes in the current report will be cleared.")) return;
+    setEdited(false);
+    settlement.load();
+    setLinked(true);
     setReportId(null);
     const date = localDate();
     setTitle(dailyHisabHeading("", date));
@@ -407,6 +429,7 @@ export default function DailyHisabPage() {
 
   function reportPayload(finalReview = false) {
     return {
+      ...(linked ? settlement.payload(reportTotals.settlement, !finalReview && status === "draft") : {}),
       title,
       clientName,
       reportDate,
@@ -603,7 +626,7 @@ export default function DailyHisabPage() {
     const response = await fetch(`/api/reports/${report._id}/pdf`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pdfDataUrl, fileName: filenameForReport(exportReport, "pdf") }),
+      body: JSON.stringify({ pdfDataUrl, version: report.__v, fileName: filenameForReport(exportReport, "pdf") }),
     });
     const result = await response.json() as ApiResult<unknown>;
     if (!response.ok || !result.success) throw new Error(result.message || "Could not save the updated invoice PDF.");
@@ -630,10 +653,10 @@ export default function DailyHisabPage() {
           <section className="dashboard-card mb-5 p-4 sm:p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold text-gray-900">Report details</h3><p className="mt-1 text-xs text-gray-500">Original values and calculation rates are retained with the report.</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${status === "finalized" ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"}`}>{status === "finalized" ? "Finalized" : "Draft"}</span></div>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-              <label className="text-xs font-semibold text-gray-600">Name<input value={clientName} maxLength={118} onChange={(event) => updateReportName(event.target.value)} placeholder="Enter person's name" className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-800 outline-none focus:border-blue-400 focus:ring-3 focus:ring-blue-100" /></label>
+              {linked ? <div className="text-xs font-semibold text-gray-600">Report name<ReportParty state={settlement} value={clientName} change={updateReportName} /></div> : <label className="text-xs font-semibold text-gray-600">Name<input value={clientName} maxLength={118} onChange={(event) => updateReportName(event.target.value)} placeholder="Enter person's name" className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-800 outline-none focus:border-blue-400 focus:ring-3 focus:ring-blue-100" /></label>}
               <label className="text-xs font-semibold text-gray-600">Report date<input type="date" value={reportDate} onChange={(event) => updateReportDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-800 outline-none focus:border-blue-400 focus:ring-3 focus:ring-blue-100" /></label>
               <div className="flex items-center rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-950 md:col-span-2 xl:col-span-3" aria-live="polite">{title || "Enter a name to create the report heading"}</div>
-              <details className="rounded-lg border border-slate-200 p-3 md:col-span-2"><summary className="cursor-pointer text-xs font-semibold text-slate-600">Source screenshots and references ({screenshotIds.length || screenshotRefs.length})</summary><label className="mt-3 block text-xs font-medium text-gray-600">Screenshot references<textarea value={screenshotRefsText} onChange={(event) => setScreenshotRefsText(event.target.value)} rows={2} placeholder="One filename per line" className="mt-1.5 w-full resize-y rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-normal text-gray-800 outline-none focus:border-blue-400 focus:ring-3 focus:ring-blue-100" /></label>{screenshotIds.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{screenshotIds.map((sid, idx) => <button key={sid} type="button" onClick={() => setPreviewScreenshotId(sid)} className="overflow-hidden rounded-lg border border-gray-200 bg-gray-50 p-1 hover:border-blue-400" title={`View source screenshot ${idx + 1}`}><Image src={`/api/screenshots/${sid}`} alt={`Source screenshot ${idx + 1}`} width={80} height={56} className="h-14 w-20 rounded object-cover" /></button>)}</div>}<p className="mt-2 text-[11px] text-slate-500">Screenshots are kept with the report for audit reference.</p></details>
+              <details className="rounded-lg border border-slate-200 p-3 md:col-span-2"><summary className="cursor-pointer text-xs font-semibold text-slate-600">Source screenshots and references ({screenshotIds.length || screenshotRefs.length})</summary><label className="mt-3 block text-xs font-medium text-gray-600">Screenshot references<textarea value={screenshotRefsText} onChange={(event) => { setEdited(true); setScreenshotRefsText(event.target.value); }} rows={2} placeholder="One filename per line" className="mt-1.5 w-full resize-y rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-normal text-gray-800 outline-none focus:border-blue-400 focus:ring-3 focus:ring-blue-100" /></label>{screenshotIds.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{screenshotIds.map((sid, idx) => <button key={sid} type="button" onClick={() => setPreviewScreenshotId(sid)} className="overflow-hidden rounded-lg border border-gray-200 bg-gray-50 p-1 hover:border-blue-400" title={`View source screenshot ${idx + 1}`}><Image src={`/api/screenshots/${sid}`} alt={`Source screenshot ${idx + 1}`} width={80} height={56} className="h-14 w-20 rounded object-cover" /></button>)}</div>}<p className="mt-2 text-[11px] text-slate-500">Screenshots are kept with the report for audit reference.</p></details>
             </div>
           </section>
 
@@ -641,7 +664,7 @@ export default function DailyHisabPage() {
             {[{ title: "Total IDs", value: String(rows.filter((row) => row.idName.trim()).length), tone: "indigo" }, { title: "Total positive amount", value: money(reportTotals.positive), tone: "green" }, { title: "Total negative amount", value: money(reportTotals.negative), tone: "red" }, { title: "Total commission", value: money(reportTotals.commission), tone: "blue" }, { title: "Net settlement", value: money(reportTotals.settlement), tone: "indigo" }].map((card) => <div key={card.title} className="dashboard-card p-4"><p className="text-xs font-medium text-gray-500">{card.title}</p><p className={`mt-2 text-xl font-bold tabular-nums ${card.tone === "green" ? "text-green-700" : card.tone === "red" ? "text-red-700" : card.tone === "blue" ? "text-blue-700" : "text-indigo-700"}`}>{card.value}</p>{card.title !== "Total IDs" && <p className="mt-1 text-[10px] text-gray-400">{reportTotals.incomplete ? `${reportTotals.incomplete} row(s) need valid amount and percentage; derived totals exclude them` : "All rows included"}</p>}</div>)}
           </div>
 
-          <section className="dashboard-card overflow-hidden">
+          <section className="dashboard-card">
             <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:p-5"><div><h3 className="font-bold text-gray-900">Settlement table</h3><p className="mt-1 text-xs text-gray-500">Edit values directly. Calculations update immediately; each ID has its own commission rate.</p></div><div className="flex flex-wrap items-center gap-2"><label className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search ID" className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-400 sm:w-40" /></label><button onClick={addRow} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"><Plus size={15} />Add row</button><button onClick={() => void previewCurrentPdf()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Eye size={15} />Preview PDF</button><button onClick={() => void exportCurrent("pdf")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={15} />PDF</button><button onClick={() => void exportCurrent("xlsx")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileSpreadsheet size={15} />Excel</button></div></div>
 
             {loading ? <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500"><LoaderCircle size={18} className="animate-spin" />Loading saved reports...</div>
@@ -664,7 +687,9 @@ export default function DailyHisabPage() {
                   </tr>;
                 })}<tr className="bg-slate-100 font-bold text-slate-900"><td colSpan={2} className="px-3 py-3">TOTAL · {rows.length} IDs</td><td className="px-3 py-3 text-right">{money(reportTotals.positive)}</td><td className="px-3 py-3 text-right">{money(reportTotals.negative)}</td><td /><td /><td /><td className="px-3 py-3 text-right">{money(reportTotals.commission)}</td><td className="px-3 py-3 text-right">{money(reportTotals.settlement)}</td></tr></tbody></table></div>}
 
-            {rows.length > 0 && <div className="flex flex-col gap-3 border-t border-gray-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"><p className="flex items-start gap-2 text-xs leading-5 text-gray-500"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-blue-600" />Original Client P/L is stored separately. The percentage and commission rate used are saved with each calculation. Finalized edits append a before/after audit record.</p><div className="flex flex-wrap justify-end gap-2"><button disabled={saving || duplicateNames.size > 0} onClick={() => void saveReport("draft")} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"><Save size={16} />{saving ? "Saving..." : status === "finalized" ? "Save Changes" : "Save Draft"}</button>{status === "draft" && <button disabled={saving || !allRowsReady || duplicateNames.size > 0} onClick={() => void saveReport("finalized")} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"><CheckCircle2 size={16} />Finalize Report</button>}</div></div>}
+            {linked && rows.length > 0 && <InvoiceSettlement state={settlement} total={reportTotals.settlement} />}
+            {settlement.readOnly && <p className="px-4 py-2 text-sm font-medium text-amber-700">This invoice belongs to another workspace. Only its owner can save changes.</p>}
+            {rows.length > 0 && !settlement.readOnly && <div className="flex flex-col gap-3 border-t border-gray-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"><p className="flex items-start gap-2 text-xs leading-5 text-gray-500"><ShieldCheck size={16} className="mt-0.5 shrink-0 text-blue-600" />Original Client P/L is stored separately. The percentage and commission rate used are saved with each calculation. Finalized edits append a before/after audit record.</p><div className="flex flex-wrap justify-end gap-2"><button disabled={saving || duplicateNames.size > 0} onClick={() => void saveReport("draft")} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"><Save size={16} />{saving ? "Saving..." : status === "finalized" ? "Save Changes" : "Save Draft"}</button>{status === "draft" && <button disabled={saving || !allRowsReady || duplicateNames.size > 0} onClick={() => void saveReport("finalized")} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"><CheckCircle2 size={16} />Finalize Report</button>}</div></div>}
           </section>
 
           {auditHistory.length > 0 && <section className="dashboard-card mt-5 overflow-hidden"><button onClick={() => setShowAudit((value) => !value)} className="flex w-full items-center gap-2 p-4 text-left text-sm font-semibold text-gray-800 sm:p-5"><History size={17} className="text-indigo-600" />Audit history <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700">{auditHistory.length}</span><span className="ml-auto text-xs font-normal text-gray-500">{showAudit ? "Hide" : "Show entries"}</span></button>{showAudit && <div className="space-y-3 border-t border-gray-100 p-4 sm:p-5">{auditHistory.slice().reverse().map((entry) => <details key={entry._id ?? entry.createdAt} className="rounded-xl border border-gray-200 bg-gray-50"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-700">{entry.action === "report-created" ? "Report created" : entry.action === "report-edited" ? "Draft edited" : entry.action === "report-finalized" ? "Report finalized" : entry.action === "report-verified" ? "Report verified" : "Finalized report edited"} · {formatDateTime(entry.createdAt)}</summary><div className="grid gap-3 border-t border-gray-200 p-4 md:grid-cols-2">{[{ label: "Before", snapshot: entry.before }, { label: "After", snapshot: entry.after }].map(({ label, snapshot }) => snapshot && <div key={label} className="rounded-lg bg-white p-3"><p className="text-xs font-bold uppercase tracking-wide text-gray-500">{label}</p><p className="mt-2 text-sm font-semibold text-gray-800">{snapshot.title}</p><p className="text-xs text-gray-500">{snapshot.reportDate} · {snapshot.numberOfIDs} IDs · {snapshot.status} · {snapshot.verificationStatus}</p><div className="mt-2 max-h-36 overflow-auto border-t border-gray-100 pt-2">{snapshot.rows.map((auditRow) => <p key={auditRow.rowId} className="flex justify-between gap-2 py-1 text-[11px] text-gray-600"><span className="truncate">{auditRow.idName} · Original {auditRow.originalClientPL}</span><span className="shrink-0 font-mono">Settle {auditRow.settlementAmount ?? "—"}</span></p>)}</div></div>)}</div></details>)}</div>}</section>}

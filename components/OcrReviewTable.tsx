@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ReportParty, type useInvoiceSettlement } from "./InvoiceSettlement";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { calculateFinancialRow, formatClientPLColumns, resolveIDPercentage, sumMoney, type IDPercentageMapping } from "@/lib/financial-calculations";
 import { validateUsernameCell } from "@/lib/ocr-parser";
@@ -29,6 +30,8 @@ export default function OcrReviewTable({
   onChangeAmount,
   onChangePercentage,
   onChangeCommission,
+  settlementTotal,
+  settlement,
   reportName,
   reportDate,
   onChangeReportName,
@@ -42,6 +45,8 @@ export default function OcrReviewTable({
   onChangeAmount: (id: string, value: string) => void;
   onChangePercentage: (id: string, value: string) => void;
   onChangeCommission: (id: string, value: string) => void;
+  settlementTotal: string;
+  settlement: ReturnType<typeof useInvoiceSettlement>;
   reportName: string;
   reportDate: string;
   onChangeReportName: (value: string) => void;
@@ -55,7 +60,7 @@ export default function OcrReviewTable({
   const totals = useMemo(() => {
     const calculations = rows.map((row, index) => {
       const mapped = resolveIDPercentage(row.username, mappings, pattern);
-      const percentage = row.manualPercentage?.trim() ? row.manualPercentage : mapped.percentage ?? "";
+      const percentage = row.manualPercentage ?? mapped.percentage ?? "";
       return calculateFinancialRow({ srNo: index + 1, idName: row.username, sourceClientPL: row.rawAmount, idPercentage: percentage, commissionPercent: row.manualCommissionPercent || 7 });
     }).filter((row): row is NonNullable<typeof row> => row !== null);
     const amounts = rows.map((row) => formatClientPLColumns(row.rawAmount)).filter((value): value is NonNullable<typeof value> => value !== null);
@@ -63,18 +68,18 @@ export default function OcrReviewTable({
       positive: sumMoney(amounts.map((amount) => amount.positive)),
       negative: sumMoney(amounts.map((amount) => amount.negative === "0.00" ? "0.00" : `-${amount.negative}`)),
       commission: sumMoney(calculations.map((row) => row.commissionAmount)),
-      settlement: sumMoney(calculations.map((row) => row.settlementAmount)),
+
     };
   }, [rows, mappings, pattern]);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <div className="rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-col gap-2 border-b border-slate-200 bg-yellow-300 px-4 py-3 sm:flex-row sm:items-center sm:justify-center">
-        <label className="flex items-center gap-2 text-sm font-bold text-slate-900">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
           <span className="shrink-0">Report name</span>
-          <input value={reportName} onChange={(event) => onChangeReportName(event.target.value)} aria-label="Name for report headline" className="min-w-0 rounded border border-yellow-500 bg-white px-2 py-1.5 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-300 sm:w-48" />
+          <ReportParty state={settlement} value={reportName} change={onChangeReportName} />
           <span className="whitespace-nowrap">JI DAILY ID HISAB {reportDate}</span>
-        </label>
+        </div>
       </div>
       <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -97,7 +102,7 @@ export default function OcrReviewTable({
           <tbody>
             {visibleRows.map(({ row, index }) => {
               const mapped = resolveIDPercentage(row.username, mappings, pattern);
-              const percentage = row.manualPercentage?.trim() ? row.manualPercentage : mapped.percentage ?? "";
+              const percentage = row.manualPercentage ?? mapped.percentage ?? "";
               const commissionPercent = row.manualCommissionPercent ?? "7";
               const calculation = calculateFinancialRow({ srNo: index + 1, idName: row.username, sourceClientPL: row.rawAmount, idPercentage: percentage, commissionPercent: commissionPercent || 7 });
               const isLoss = (formatClientPLColumns(row.rawAmount)?.negative ?? "0.00") !== "0.00";
@@ -116,7 +121,7 @@ export default function OcrReviewTable({
                 </tr>
               );
             })}
-            <tr className="bg-slate-100 font-bold text-slate-900"><td colSpan={2} className="px-3 py-3">TOTAL · {rows.length} IDs</td><td className="px-3 py-3 text-right">{totals.positive}</td><td className="px-3 py-3 text-right">{totals.negative}</td><td /><td /><td /><td className="px-3 py-3 text-right">{totals.commission}</td><td className="px-3 py-3 text-right">{totals.settlement}</td></tr>
+            <tr className="bg-slate-100 font-bold text-slate-900"><td colSpan={2} className="px-3 py-3">TOTAL · {rows.length} IDs</td><td className="px-3 py-3 text-right">{totals.positive}</td><td className="px-3 py-3 text-right">{totals.negative}</td><td /><td /><td /><td className="px-3 py-3 text-right">{totals.commission}</td><td className="px-3 py-3 text-right">{settlementTotal}</td></tr>
           </tbody>
         </table>
       </div>

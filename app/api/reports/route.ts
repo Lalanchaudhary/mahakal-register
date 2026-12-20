@@ -1,4 +1,7 @@
+import { LedgerError } from "@/lib/ledger";
+import { persistInvoice } from "@/lib/invoice-posting";
 import { NextRequest, NextResponse } from "next/server";
+import { invoiceTotals } from "@/lib/invoice-totals";
 import connectDB from "@/lib/mongodb";
 import {
   makeReportSnapshot,
@@ -11,7 +14,7 @@ import {
 } from "@/lib/daily-hisab";
 import DailyHisabReport from "@/models/DailyHisabReport";
 import IDMaster from "@/models/IDMaster";
-import { requireAppAuth } from "@/lib/app-auth";
+import { invoiceScope, readAppSession, requireAppAuth } from "@/lib/app-auth";
 import { readJsonBody } from "@/lib/request-validation";
 
 function titleKey(title: string) {
@@ -55,15 +58,29 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, message: "Invalid report status filter." }, { status: 400 });
     }
 
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = invoiceScope(request);
     if (query) filter.title = { $regex: query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
     if (date) filter.reportDate = date;
     if (requestedStatus === "draft" || requestedStatus === "finalized") filter.status = requestedStatus;
     if (requestedStatus === "verified") filter.verificationStatus = "verified";
 
+    if (params.get("view") === "invoices") {
+      const cursor = DailyHisabReport.find(filter)
+        .select("title clientName reportDate numberOfIDs partyAccountId ledgerTransactionId pdfFileName rows.clientPLPositive rows.clientPLNegative rows.commissionAmount rows.settlementAmount")
+        .sort({ updatedAt: -1, _id: -1 })
+        .lean()
+        .cursor();
+      const data = [];
+      for await (const { rows, ...invoice } of cursor) {
+        data.push({ ...invoice, ...invoiceTotals(rows ?? []) });
+      }
+      return NextResponse.json({ success: true, data });
+    }
+
     const [total, duplicateGroups] = await Promise.all([
       DailyHisabReport.countDocuments(filter),
       DailyHisabReport.aggregate<{ _id: string; count: number }>([
+        { $match: invoiceScope(request) },
         { $group: { _id: "$reportDate", count: { $sum: 1 } } },
         { $match: { count: { $gt: 1 } } },
       ]),
@@ -88,6 +105,7 @@ export async function GET(request: NextRequest) {
       pagination: { page: currentPage, pageSize, total, totalPages },
     });
   } catch (error) {
+    if (error instanceof LedgerError) return NextResponse.json({ success: false, message: error.message }, { status: error.status });
     console.error("GET Daily Hisab reports error:", error);
     return NextResponse.json({ success: false, message: "Failed to load reports." }, { status: 500 });
   }
@@ -135,6 +153,7 @@ export async function POST(request: NextRequest) {
     }
     const rows = normalized.rows;
     const report = new DailyHisabReport({
+      ownerAdminId: readAppSession(request)!.userId,
       title: metadata.title,
       clientName,
       titleKey: key,
@@ -151,9 +170,10 @@ export async function POST(request: NextRequest) {
       before: null,
       after: makeReportSnapshot(report),
     });
-    await report.save();
+    await persistInvoice(report, readAppSession(request)!.userId, values);
     return NextResponse.json({ success: true, data: report }, { status: 201 });
   } catch (error) {
+    if (error instanceof LedgerError) return NextResponse.json({ success: false, message: error.message }, { status: error.status });
     if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
       return NextResponse.json({ success: false, message: "A report with this title and date already exists." }, { status: 409 });
     }

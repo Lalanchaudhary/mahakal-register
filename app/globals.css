@@ -45,3 +45,32 @@ button {
   border-radius: 14px;
 }
 
+
+.ledger-focus {
+  height: 100dvh;
+  min-height: 420px;
+}
+.ledger-focus, .ledger-content, .ledger-content > div:not([hidden]), .ledger-content section {
+  display: flex;
+  flex-direction: column;
+}
+.ledger-content, .ledger-content > div:not([hidden]), .ledger-content section,
+.ledger-content section > .overflow-auto {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.ledger-content section { border-radius: 0; }
+.ledger-content section > div:first-child, .ledger-content fieldset {
+  padding: 6px 10px;
+  gap: 8px;
+}
+.ledger-content :is(th, td) { padding-block: 3px; }
+.ledger-content thead { position: sticky; top: 0; }
+.ledger-focus button { transition: none; }
+.ledger-focus :focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+@media (min-width: 960px) {
+  .ledger-content fieldset {
+    grid-template-columns: 145px minmax(0, 1.5fr) 1fr 1fr 1.6fr auto;
+  }
+}

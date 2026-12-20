@@ -1,6 +1,7 @@
 
 import type { Metadata } from "next";
 import "./globals.css";
+import { WorkspaceKeys } from "@/components/WorkspaceKeys";
 import ToastProvider from "@/components/ToastProvider";
 
 export const metadata: Metadata = {
@@ -15,7 +16,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body><ToastProvider>{children}</ToastProvider></body>
+      <body><WorkspaceKeys><ToastProvider>{children}</ToastProvider></WorkspaceKeys></body>
     </html>
   );
 }

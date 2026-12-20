@@ -19,6 +19,12 @@ export function readAppSession(request: NextRequest) {
   return validateAppSession(request.cookies.get(APP_SESSION_COOKIE)?.value);
 }
 
+export function invoiceScope(request: NextRequest) {
+  const session = readAppSession(request);
+  if (!session) throw new Error("Authentication required");
+  return session.role === "superadmin" ? {} : { ownerAdminId: session.userId };
+}
+
 export function requestHasValidAppSession(request: NextRequest) {
   return readAppSession(request) !== null;
 }

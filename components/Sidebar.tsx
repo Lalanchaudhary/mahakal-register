@@ -1,10 +1,11 @@
 
 "use client";
+import { Shortcut } from "./WorkspaceKeys";
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
-  FileText,
+  Scale, BookOpen, Users, FileText, LayoutDashboard,
   Wallet,
   Menu,
   X,
@@ -15,7 +16,11 @@ import {
 type SessionInfo = { name: string; role: "superadmin" | "admin" };
 
 const menuItems: Array<{ name: string; icon: typeof FileText; href: string; roles: Array<SessionInfo["role"]> }> = [
+  { name: "Dashboard", icon: LayoutDashboard, href: "/", roles: ["superadmin", "admin"] },
   { name: "Invoices", icon: FileText, href: "/invoices", roles: ["superadmin", "admin"] },
+  { name: "Party Master", icon: Users, href: "/party-master", roles: ["superadmin", "admin"] },
+  { name: "Settling Entry", icon: BookOpen, href: "/settling-entry", roles: ["superadmin", "admin"] },
+  { name: "Balance Sheet", icon: Scale, href: "/balance-sheet", roles: ["superadmin", "admin"] },
   { name: "Admins", icon: Shield, href: "/admins", roles: ["superadmin"] },
 ];
 
@@ -80,7 +85,7 @@ export default function Sidebar() {
               }`}
             >
               <Icon size={19} />
-              <span>{item.name}</span>
+              <span>{item.name}</span><Shortcut href={item.href} />
             </a>
           );
         })}

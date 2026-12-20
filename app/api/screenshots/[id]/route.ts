@@ -1,3 +1,4 @@
+import { timed, json } from "@/lib/api-timing";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import connectDB from "@/lib/mongodb";
@@ -6,20 +7,20 @@ import UploadedScreenshot from "@/models/UploadedScreenshot";
 
 type Context = { params: Promise<{ id: string }> };
 
-export async function GET(request: NextRequest, { params }: Context) {
+async function handleGET(request: NextRequest, { params }: Context) {
   const authError = requireAppAuth(request);
   if (authError) return authError;
 
   const { id } = await params;
   if (!mongoose.isValidObjectId(id)) {
-    return NextResponse.json({ success: false, message: "Invalid screenshot reference." }, { status: 400 });
+    return json({ success: false, message: "Invalid screenshot reference." }, { status: 400 });
   }
 
   try {
     await connectDB();
     const doc = await UploadedScreenshot.findById(id).select("fileName mimeType dataBase64").lean();
     if (!doc) {
-      return NextResponse.json({ success: false, message: "Screenshot not found." }, { status: 404 });
+      return json({ success: false, message: "Screenshot not found." }, { status: 404 });
     }
     const bytes = Buffer.from(doc.dataBase64, "base64");
     return new NextResponse(bytes, {
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest, { params }: Context) {
     });
   } catch (error) {
     console.error("GET screenshot error:", error);
-    return NextResponse.json({ success: false, message: "Failed to load screenshot." }, { status: 500 });
+    return json({ success: false, message: "Failed to load screenshot." }, { status: 500 });
   }
 }
+
+export const GET = timed(handleGET);

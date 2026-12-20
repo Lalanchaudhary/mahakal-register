@@ -115,6 +115,9 @@ const DailyHisabReportSchema = new Schema<IDailyHisabReport>({
 DailyHisabReportSchema.index({ ownerAdminId: 1, reportDate: -1, updatedAt: -1 });
 DailyHisabReportSchema.index({ ownerAdminId: 1, partyAccountId: 1 });
 DailyHisabReportSchema.index({ ownerAdminId: 1, counterpartyAccountId: 1 });
+DailyHisabReportSchema.index({ ownerAdminId: 1, updatedAt: -1, _id: -1 });
+DailyHisabReportSchema.index({ updatedAt: -1, _id: -1 });
+DailyHisabReportSchema.index({ reportDate: -1, updatedAt: -1 });
 DailyHisabReportSchema.index({ updatedAt: -1 });
 DailyHisabReportSchema.index({ reportDate: -1, status: 1, verificationStatus: 1 });
 DailyHisabReportSchema.index(

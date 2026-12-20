@@ -48,7 +48,7 @@ export async function persistInvoice(report: Invoice, actor: string, input: Reco
     if (report.ledgerTransactionId && String(existing?._id) !== report.ledgerTransactionId)
       throw new LedgerError("Invoice link changed. Reload before saving.", 409);
     await lockParties(actor, [account, counterId, existing?.creditPartyId, existing?.debitPartyId], session);
-    const party = await Party.findOne({ _id: account, ownerAdminId: actor }).session(session);
+    const party = await Party.findOne({ _id: account, ownerAdminId: actor }).select("name").session(session).lean();
     if (!party || normalizeParty(report.clientName) !== party.name) throw new LedgerError("This name does not exist");
     report.clientName = party.name;
     report.title = dailyHisabHeading(party.name + " JI", report.reportDate);

@@ -1,15 +1,16 @@
+import { timed, json } from "@/lib/api-timing";
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import connectDB, { classifyMongoError } from "@/lib/mongodb";
 import { requireAppAuth } from "@/lib/app-auth";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const authError = requireAppAuth(request);
   if (authError) return authError;
   try {
     const mongoose = await connectDB();
 
-    return NextResponse.json({
+    return json({
       success: true,
       message: "Database connection is healthy.",
       connected: mongoose.connection.readyState === 1,
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("MongoDB connection health check failed.");
 
-    return NextResponse.json(
+    return json(
       {
         success: false,
         connected: false,
@@ -27,3 +28,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = timed(handleGET);

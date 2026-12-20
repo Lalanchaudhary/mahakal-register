@@ -36,7 +36,7 @@ function duplicateKey(error: unknown) {
 
 export async function ensureSuperAdmin() {
   await connectDB();
-  const existing = await AppUser.findOne({ role: "superadmin" });
+  const existing = await AppUser.findOne({ role: "superadmin" }).select("name role createdAt").lean();
   if (existing) return existing;
 
   const name = normalizePersonName(process.env.SUPER_ADMIN_NAME || "superadmin");
@@ -56,7 +56,7 @@ export async function ensureSuperAdmin() {
     });
   } catch (error) {
     if (!duplicateKey(error)) throw error;
-    const created = await AppUser.findOne({ role: "superadmin" });
+    const created = await AppUser.findOne({ role: "superadmin" }).select("name role createdAt").lean();
     if (!created) throw error;
     return created;
   }
@@ -66,7 +66,7 @@ export async function authenticateAppUser(name: string, password: string) {
   await ensureSuperAdmin();
   const normalized = normalizePersonName(name);
   if (!normalized || password.length < 1 || password.length > 1024) return null;
-  const user = await AppUser.findOne({ nameKey: normalized.toLocaleLowerCase(), isActive: true }).select("+passwordHash");
+  const user = await AppUser.findOne({ nameKey: normalized.toLocaleLowerCase(), isActive: true }).select("name role +passwordHash").lean();
   if (!user) {
     await verifyPassword(password, "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
     return null;
@@ -78,7 +78,7 @@ export async function authenticateAppUser(name: string, password: string) {
 
 export async function listAppUsers(): Promise<PublicAppUser[]> {
   await connectDB();
-  const users = await AppUser.find().sort({ role: -1, createdAt: 1 }).lean<Array<IAppUser & { _id: unknown }>>();
+  const users = await AppUser.find().select("name role createdAt").sort({ role: -1, createdAt: 1 }).lean<Array<IAppUser & { _id: unknown }>>();
   return users.map((user) => publicUser(user));
 }
 

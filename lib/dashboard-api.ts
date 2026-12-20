@@ -24,22 +24,30 @@ export async function overview({ actorName, actor, superAdmin, owner, request }:
   const activity = { ...active, transactionDate: interval };
   const createdAt = { $gte: new Date(today + "T00:00:00+05:30"), $lt: new Date(shiftDate(today, 1) + "T00:00:00+05:30") };
   const group = { $group: { _id: "$ownerAdminId", count: { $sum: 1 } } };
-  const [users, parties, reports, owners, creators, balances, buckets, recent, invoices] = await Promise.all([
-    User.find(superAdmin ? {} : { _id: actor }).select("name role").sort({ name: 1 }).lean(),
+  const [users, parties, reports, [historyTotals], creators, buckets, recent, invoices] = await Promise.all([
+    superAdmin ? User.find({}).select("name role").sort({ name: 1 }).lean() : [{ _id: actor, name: actorName, role: "admin" }],
     Party.aggregate<Count>([{ $match: match }, group]),
     Report.aggregate<Count>([{ $match: match }, group]),
-    Entry.aggregate<Count & { today: number; last: Date }>([
+    // Counts and balances use the same active entries and a single collection scan.
+    Entry.aggregate<{
+      owners: (Count & { today: number; last: Date })[];
+      balances: { positive: string; negative: string }[];
+    }>([
       { $match: active },
-      { $group: { ...group.$group, today: { $sum: { $cond: [{ $eq: ["$transactionDate", today] }, 1, 0] } }, last: { $max: "$updatedAt" } } },
-    ]),
-    superAdmin ? Entry.distinct("createdBy", { ...active, createdAt }) : [] as string[],
-    // Only balance calculation expands the two sides. Decimal128 keeps sums exact beyond JS safe integers.
-    Entry.aggregate<{ positive: string; negative: string }>([
-      { $match: active },
-      ...closingBalances,
-      { $group: { _id: null, positive: { $sum: { $max: ["$balance", 0] } }, negative: { $sum: { $min: ["$balance", 0] } } } },
-      { $project: { positive: { $toString: "$positive" }, negative: { $toString: "$negative" } } },
+      { $facet: {
+        owners: [{ $group: {
+          ...group.$group,
+          today: { $sum: { $cond: [{ $eq: ["$transactionDate", today] }, 1, 0] } },
+          last: { $max: "$updatedAt" },
+        } }],
+        balances: [
+          ...closingBalances,
+          { $group: { _id: null, positive: { $sum: { $max: ["$balance", 0] } }, negative: { $sum: { $min: ["$balance", 0] } } } },
+          { $project: { positive: { $toString: "$positive" }, negative: { $toString: "$negative" } } },
+        ],
+      } },
     ]).allowDiskUse(true),
+    superAdmin ? Entry.distinct("createdBy", { ...active, createdAt }) : [] as string[],
     Entry.aggregate<{ _id: number; count: number }>([
       { $match: activity },
       { $group: { _id: { $floor: { $divide: [{ $subtract: [{ $toDate: "$transactionDate" }, new Date(start)] }, 86400000 * step] } }, count: { $sum: 1 } } },
@@ -49,12 +57,13 @@ export async function overview({ actorName, actor, superAdmin, owner, request }:
     Report.find({ ...match, reportDate: interval }).sort({ reportDate: -1, updatedAt: -1 }).limit(6)
       .select("title status reportDate numberOfIDs rows.settlementAmount").lean(),
   ]);
+  const { owners, balances } = historyTotals;
   const names = new Map(users.map(u => [String(u._id), u.name]));
   const normal = users.filter(u => u.role === "admin" && (all || String(u._id) === owner));
   const accounts = counts(parties), invoiceCounts = counts(reports);
   const history = new Map(owners.map(r => [r._id, r]));
   const chartCounts = new Map(buckets.map(r => [r._id, r.count]));
-  const partyDocs = await Party.find({ ...match, _id: { $in: recent.flatMap(r => [r.creditPartyId, r.debitPartyId]) } }).select("name").lean();
+  const partyDocs = !recent.length ? [] : await Party.find({ ...match, _id: { $in: recent.flatMap(r => [r.creditPartyId, r.debitPartyId]) } }).select("name").lean();
   const partyNames = new Map(partyDocs.map(p => [String(p._id), p.name]));
   return {
     name: actorName, superAdmin, today, start, end,

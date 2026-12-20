@@ -1,13 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { timed, json } from "@/lib/api-timing";
+import { NextRequest } from "next/server";
 import { requireAppAuth } from "@/lib/app-auth";
 import { readJsonBody } from "@/lib/request-validation";
 import { resolveVisionConfig, runAiVisionExtraction } from "@/lib/ai-vision";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const authError = requireAppAuth(request);
   if (authError) return authError;
   const config = resolveVisionConfig();
-  return NextResponse.json({
+  return json({
     success: true,
     data: {
       configured: config.configured,
@@ -17,13 +18,13 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const authError = requireAppAuth(request, true);
   if (authError) return authError;
 
   const config = resolveVisionConfig();
   if (!config.configured) {
-    return NextResponse.json(
+    return json(
       {
         success: false,
         message: "AI Vision fallback is disabled. Configure OCR_VISION_PROVIDER and OCR_VISION_API_KEY in the server environment to enable it.",
@@ -34,10 +35,10 @@ export async function POST(request: NextRequest) {
 
   const body = await readJsonBody(request, 2_000_000);
   if (!body.success) {
-    return NextResponse.json({ success: false, message: body.message }, { status: body.status });
+    return json({ success: false, message: body.message }, { status: body.status });
   }
   if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
-    return NextResponse.json({ success: false, message: "Invalid AI Vision request body." }, { status: 400 });
+    return json({ success: false, message: "Invalid AI Vision request body." }, { status: 400 });
   }
 
   const values = body.data as Record<string, unknown>;
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
       usernameCrop: typeof values.usernameCrop === "string" ? values.usernameCrop : undefined,
       amountCrop: typeof values.amountCrop === "string" ? values.amountCrop : undefined,
     });
-    return NextResponse.json({
+    return json({
       success: true,
       data: {
         ...extraction.result,
@@ -57,6 +58,9 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "AI Vision extraction failed.";
-    return NextResponse.json({ success: false, message }, { status: 502 });
+    return json({ success: false, message }, { status: 502 });
   }
 }
+
+export const GET = timed(handleGET);
+export const POST = timed(handlePOST);

@@ -1,3 +1,4 @@
+import { measure, monitor } from "./api-timing";
 
 import "server-only";
 import mongoose from "mongoose";
@@ -41,7 +42,14 @@ async function connectDB() {
       bufferCommands: false,
       appName: "IDHisabManager",
       maxPoolSize: 10,
+      minPoolSize: 0,
+      maxIdleTimeMS: 60_000,
+      maxConnecting: 2,
+      monitorCommands: true,
       serverSelectionTimeoutMS: 10_000,
+    }).then(db => {
+      monitor(db.connection.getClient());
+      return db;
     });
   }
 
@@ -77,4 +85,4 @@ export function classifyMongoError(error: unknown): string {
   return "MongoDB connection failed. Verify Atlas network access and cluster status.";
 }
 
-export default connectDB;
+export default function database() { return measure("connect", connectDB); }

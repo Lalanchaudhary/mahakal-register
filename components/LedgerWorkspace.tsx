@@ -28,10 +28,13 @@ async function api<T>(path: string, method = "GET", data?: unknown): Promise<T> 
   return result.data;
 }
 
+type LedgerPage = { lines: Line[]; opening: string; closing: string; offset: number; hasOlder: boolean };
+const emptyPage: LedgerPage = { lines: [], opening: "0", closing: "0", offset: 0, hasOlder: false };
+
 type RegisterActions = { canLeave: () => boolean; changeParty: () => void };
 
-function Register({ ref, selected, lines, parties, readOnly, busy, ready, close, save }: {
-  ref: React.Ref<RegisterActions>; selected: Party; lines: Line[]; parties: Party[]; readOnly: boolean; busy: boolean; ready: boolean;
+function Register({ ref, selected, page, navigate, parties, readOnly, busy, ready, close, save }: {
+  ref: React.Ref<RegisterActions>; selected: Party; page: LedgerPage; navigate: (offset: number) => void; parties: Party[]; readOnly: boolean; busy: boolean; ready: boolean;
   close: () => void; save: (path: string, method: string, body: unknown, success: string) => Promise<boolean>;
 }) {
   const toast = useToast();
@@ -48,7 +51,7 @@ function Register({ ref, selected, lines, parties, readOnly, busy, ready, close,
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef<{ payload: string; key: string } | null>(null);
   const names = new Map(parties.map(p => [p.id, p.name]));
-  const closing = lines.at(-1)?.balance ?? "0";
+  const { lines, opening, closing, offset, hasOlder } = page;
 
   useEffect(() => {
     if (ready) {
@@ -89,7 +92,7 @@ function Register({ ref, selected, lines, parties, readOnly, busy, ready, close,
 
   return <section className="rounded-xl border border-slate-200 bg-white tabular-nums">
     <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-      <div className="text-xs text-slate-500">Opening Balance<p className="mt-1 text-lg font-bold text-slate-800">0.00</p></div>
+      <div className="text-xs text-slate-500">Opening Balance<p className="mt-1 text-lg font-bold text-slate-800">{money(opening)}</p></div>
       <div className="max-w-full text-center">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Settling Entry · {display(today())}</p>
         <h2 className="break-words text-xl font-bold">{selected.name}</h2>
@@ -97,6 +100,10 @@ function Register({ ref, selected, lines, parties, readOnly, busy, ready, close,
       </div>
       <div className="text-right text-xs text-slate-500">Closing Balance<p className={sign(closing) + " mt-1 text-lg font-bold"}>{money(closing)}</p></div>
     </div>
+    {(hasOlder || offset > 0) && <div className="flex justify-between px-4 pb-2">
+      <button className={action} disabled={busy || !hasOlder} onClick={() => navigate(offset + 100)}>Older entries</button>
+      <button className={action} disabled={busy || !offset} onClick={() => navigate(offset - 100)}>Newer entries</button>
+    </div>}
     <div ref={scroll} className="max-h-[48vh] overflow-auto border-y border-slate-200">
       <table className="w-full min-w-[760px] text-left text-[15px] font-bold [&_button]:font-bold">
         <thead className="sticky top-0 bg-slate-800 text-sm text-white">
@@ -118,12 +125,12 @@ function Register({ ref, selected, lines, parties, readOnly, busy, ready, close,
             }}>Edit</button>
             <button className={action + " text-red-700"} disabled={busy} onClick={async () => {
               if (confirm("Delete this transaction from both party ledgers?") &&
-                await save("ledger-transactions/" + line.id, "DELETE", { version: line.version }, "Transaction deleted") && edit?.id === line.id) reset();
+                await save("ledger-transactions/" + line.id, "DELETE", { version: line.version, partyId: selected.id }, "Transaction deleted") && edit?.id === line.id) reset();
             }}>Delete</button>
           </>}</td>
         </tr>)}</tbody>
       </table>
-      {!lines.length && <p className="p-8 text-center text-slate-500">No transactions yet. Opening balance is 0.00.</p>}
+      {!lines.length && !offset && <p className="p-8 text-center text-slate-500">No transactions yet. Opening balance is 0.00.</p>}
     </div>
     {!readOnly && <form onSubmit={e => { e.preventDefault(); void submit(); }}>
       <fieldset disabled={busy} className="grid items-end gap-2 p-4 text-xs font-medium text-slate-600 sm:grid-cols-2 xl:grid-cols-[145px_1.5fr_1fr_1fr_1.6fr_auto]">
@@ -158,9 +165,13 @@ export default function LedgerWorkspace({ master }: { master: boolean }) {
   const [owner, setOwner] = useState(params.get("admin") || "");
   const [data, setData] = useState<Workspace>();
   const [revision, reload] = useState(0);
+  const [refreshingTotals, setRefreshingTotals] = useState(false);
   const [failed, setFailed] = useState(false);
   const [partyId, setPartyId] = useState(master ? "" : params.get("party") || "");
-  const [lines, setLines] = useState<Line[]>([]);
+  const [page, setPage] = useState(emptyPage);
+  // This cache lives only for this mounted workspace. Never retain balances.
+  const names = useRef<{ owner: string; actor: string; expires: number; parties: Party[] } | null>(null);
+  const summaryVersion = useRef(0);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -173,19 +184,55 @@ export default function LedgerWorkspace({ master }: { master: boolean }) {
 
   useEffect(() => {
     let live = true;
-    const query = owner ? "?admin=" + encodeURIComponent(owner) : "";
+    const query = owner ? "admin=" + encodeURIComponent(owner) + "&" : "";
+    const cached = names.current;
+    const version = ++summaryVersion.current;
     void Promise.all([
-      api<Omit<Workspace, "parties">>("ledger-summary" + query),
-      api<Party[]>("parties" + query),
-      partyId ? api<Line[]>("parties/" + encodeURIComponent(partyId) + "/ledger" + query) : Promise.resolve([]),
+      api<Omit<Workspace, "parties">>("ledger-summary?" + query + "workspace=1"),
+      !master && cached?.owner === owner && cached.expires > Date.now()
+        ? Promise.resolve(cached.parties)
+        : api<Party[]>("parties?" + query + (master ? "" : "namesOnly=1")),
+      partyId ? api<LedgerPage>("parties/" + encodeURIComponent(partyId) + "/ledger?" + query + "offset=0") : emptyPage,
     ]).then(([summary, parties, rows]) => {
-      if (!live) return;
-      setData({ ...summary, parties }); setLines(rows); setReady(true); setFailed(false);
+      if (!live || lock.current || version !== summaryVersion.current) return;
+      if (cached && parties === cached.parties && cached.actor !== summary.self) {
+        names.current = null;
+        setData(undefined); setReady(false); reload(n => n + 1);
+        return;
+      }
+      if (!master && parties !== cached?.parties) names.current = { owner, actor: summary.self, parties, expires: Date.now() + 30000 };
+      setData({ ...summary, parties }); setPage(rows); setRefreshingTotals(false); setReady(true); setFailed(false);
     }).catch(e => {
-      if (live) { setFailed(true); toast("error", message(e)); }
+      if (live && !lock.current && version === summaryVersion.current) { names.current = null; setFailed(true); toast("error", message(e)); }
     });
     return () => { live = false; };
-  }, [owner, partyId, revision, toast]);
+  }, [master, owner, partyId, revision, toast]);
+
+  useEffect(() => {
+    function refresh() {
+      names.current = null;
+      if (!lock.current) reload(n => n + 1);
+    }
+    function changed(e: StorageEvent) {
+      if (e.key === "hisab-party-change" || e.key === "hisab-ledger-change") refresh();
+    }
+    window.addEventListener("focus", refresh);
+    window.addEventListener("storage", changed);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("storage", changed);
+    };
+  }, []);
+
+  async function navigate(offset: number) {
+    if (lock.current || !ready) return;
+    lock.current = true; setBusy(true);
+    try {
+      const query = owner ? "&admin=" + encodeURIComponent(owner) : "";
+      setPage(await api<LedgerPage>("parties/" + partyId + "/ledger?offset=" + offset + query));
+    } catch (e) { toast("error", message(e)); }
+    finally { lock.current = false; setBusy(false); }
+  }
 
   useEffect(() => {
     if (ready && !partyId) main.current?.focus();
@@ -217,8 +264,26 @@ export default function LedgerWorkspace({ master }: { master: boolean }) {
     if (lock.current || readOnly || !ready) return false;
     lock.current = true; setBusy(true);
     try {
-      await api(path, method, body);
-      toast("success", success); setReady(false); reload(n => n + 1);
+      const result = await api<{ page?: LedgerPage }>(path, method, body);
+      const version = ++summaryVersion.current;
+      if (result.page) {
+        setPage(result.page);
+        try { localStorage.setItem("hisab-ledger-change", String(Date.now())); } catch { /* storage disabled */ }
+        if (data?.superAdmin) {
+          setRefreshingTotals(true);
+          void api<Omit<Workspace, "parties">>("ledger-summary?workspace=1").then(summary => {
+            if (summaryVersion.current === version) {
+              setData(current => current && { ...current, ...summary });
+              setRefreshingTotals(false);
+            }
+          }).catch(() => toast("error", "Reload to refresh workspace totals"));
+        }
+      } else {
+        names.current = null;
+        try { localStorage.setItem("hisab-party-change", String(Date.now())); } catch { /* storage disabled */ }
+        setReady(false); reload(n => n + 1);
+      }
+      toast("success", success);
       return true;
     } catch (error) {
       toast("error", message(error)); return false;
@@ -237,7 +302,7 @@ export default function LedgerWorkspace({ master }: { master: boolean }) {
     finally { main.current?.focus(); }
   }
 
-  const stats = data?.admins.find(a => a.id === (owner || data.self));
+  const stats = !refreshingTotals && data?.admins.find(a => a.id === (owner || data.self));
   const visible = data?.parties.filter(p => p.name.includes(normalizeParty(search))) ?? [];
   return <div className="min-h-screen bg-[#f6f7fb] text-sm text-slate-800">
     <div hidden={focused}><Sidebar /></div>
@@ -254,7 +319,7 @@ export default function LedgerWorkspace({ master }: { master: boolean }) {
           <select aria-label="Admin workspace" disabled={busy} className={input + " max-w-56"} value={owner || data.self}
             onChange={e => {
               if (!canLeave()) return;
-              setReady(false); setShowSearch(false); setOwner(e.target.value); setPartyId(""); setSearch(""); setName(""); setEditing(""); setFailed(false);
+              setReady(false); setShowSearch(false); names.current = null; setOwner(e.target.value); setPartyId(""); setSearch(""); setName(""); setEditing(""); setFailed(false);
             }}>
             {data.admins.map(a => <option key={a.id} value={a.id}>{a.name}{a.id === data.self ? " (You)" : ""}</option>)}
           </select>
@@ -311,8 +376,8 @@ export default function LedgerWorkspace({ master }: { master: boolean }) {
                   setShowSearch(false);
                 }} />
             </div>
-            {selected && <Register ref={register} key={selected.id} {...{ selected, lines, readOnly, save, busy, ready }} parties={data.parties}
-              close={() => { setShowSearch(false); setPartyId(""); setLines([]); setName(""); setFailed(false); }} />}
+            {selected && <Register ref={register} key={selected.id} {...{ selected, page, navigate, readOnly, save, busy, ready }} parties={data.parties}
+              close={() => { setShowSearch(false); setPartyId(""); setPage(emptyPage); setName(""); setFailed(false); }} />}
           </>}
         </div>}
       </div>

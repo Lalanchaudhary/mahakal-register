@@ -1,12 +1,13 @@
+import { timed, json } from "@/lib/api-timing";
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import connectDB, { classifyMongoError } from "@/lib/mongodb";
 import IDMaster from "@/models/IDMaster";
 import { requireAppAuth } from "@/lib/app-auth";
 import { readJsonBody } from "@/lib/request-validation";
 
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const authError = requireAppAuth(request);
   if (authError) return authError;
   try {
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
       .sort({ createdAt: -1 })
       .lean();
 
-    return NextResponse.json({
+    return json({
       success: true,
       data: ids,
     });
@@ -31,23 +32,23 @@ export async function GET(request: NextRequest) {
 
     const message = classifyMongoError(error);
 
-    return NextResponse.json(
+    return json(
       { success: false, message },
       { status: 503 }
     );
   }
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const authError = requireAppAuth(request, true);
   if (authError) return authError;
   try {
     await connectDB();
 
     const body = await readJsonBody(request, 16_384);
-    if (!body.success) return NextResponse.json({ success: false, message: body.message }, { status: body.status });
+    if (!body.success) return json({ success: false, message: body.message }, { status: body.status });
     if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
-      return NextResponse.json({ success: false, message: "Invalid request body" }, { status: 400 });
+      return json({ success: false, message: "Invalid request body" }, { status: 400 });
     }
     const values = body.data as Record<string, unknown>;
 
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
 
     if (!idName || idName.length > 100 || /[\u0000-\u001f]/.test(idName) || typeof percentage !== "number" || !Number.isFinite(percentage) ||
         percentage < 0 || percentage > 100) {
-      return NextResponse.json(
+      return json(
         { success: false, message: "Invalid ID name or percentage" },
         { status: 400 }
       );
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
       ...(typeof values.isActive === "boolean" ? { isActive: values.isActive } : {}),
     });
 
-    return NextResponse.json(
+    return json(
       { success: true, data: newID },
       { status: 201 }
     );
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
       "code" in error &&
       error.code === 11000;
 
-    return NextResponse.json(
+    return json(
       {
         success: false,
         message: duplicate
@@ -93,3 +94,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const GET = timed(handleGET);
+export const POST = timed(handlePOST);

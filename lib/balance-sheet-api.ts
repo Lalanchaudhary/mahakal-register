@@ -9,13 +9,13 @@ import Entry from "../models/LedgerTransaction";
 import Business from "../models/BusinessSettings";
 
 // Convert safe integer amounts to long before Decimal128 so large sums stay exact.
-export const closingBalances: PipelineStage[] = [
+export const closingBalances: PipelineStage.FacetPipelineStage[] = [
   { $project: { ownerAdminId: 1, effects: [
     { party: "$creditPartyId", value: { $toDecimal: { $toLong: "$amountInPaise" } } },
     { party: "$debitPartyId", value: { $multiply: [-1, { $toDecimal: { $toLong: "$amountInPaise" } }] } },
   ] } },
   { $unwind: "$effects" },
-  { $group: { _id: { owner: "$ownerAdminId", party: "$effects.party" }, balance: { $sum: "$effects.value" } } },
+  { $group: { _id: { owner: "$ownerAdminId", party: "$effects.party" }, balance: { $sum: "$effects.value" }, count: { $sum: 1 } } },
 ];
 
 export async function balanceSheet({ actor, owner, superAdmin, request }: Scope) {

@@ -44,6 +44,7 @@ function Register({ ref, selected, page, navigate, parties, readOnly, busy, read
   const [debit, setDebit] = useState("");
   const [remarks, setRemarks] = useState("");
   const [edit, setEdit] = useState<Line>();
+  const [resetCount, setResetCount] = useState(0);
   const focus = useRef<HTMLInputElement>(null);
   const creditInput = useRef<HTMLInputElement>(null);
   const debitInput = useRef<HTMLInputElement>(null);
@@ -58,7 +59,7 @@ function Register({ ref, selected, page, navigate, parties, readOnly, busy, read
       focus.current?.focus();
       if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
     }
-  }, [ready]);
+  }, [ready, resetCount]);
 
   const savedDate = useRef(date);
   function canLeave() {
@@ -74,7 +75,8 @@ function Register({ ref, selected, page, navigate, parties, readOnly, busy, read
     savedDate.current = date;
     setName(""); setCredit(""); setDebit(""); setRemarks(""); setEdit(undefined);
     pending.current = null;
-    focus.current?.focus();
+    // Focus after React has cleared the fields and re-enabled the fieldset.
+    setResetCount(count => count + 1);
   }
 
   async function submit() {

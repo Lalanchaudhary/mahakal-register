@@ -358,7 +358,7 @@ export default function LedgerWorkspace({ master }: { master: boolean }) {
                 <td>{!readOnly && <>
                   <button className={action} disabled={busy} onClick={() => { setEditing(p.id); setName(p.name); main.current?.focus(); }}>Edit</button>
                   <button className={action + " text-red-700"} disabled={busy || p.count > 0} onClick={async () => {
-                    if (confirm("Delete " + p.name + "?") && await save("parties/" + p.id, "DELETE", undefined, "Party deleted") && editing === p.id) { setEditing(""); setName(""); }
+                    if (confirm("Delete " + p.name + "?") && await save("parties/" + p.id, "DELETE", {}, "Party deleted") && editing === p.id) { setEditing(""); setName(""); }
                   }}>Delete</button>
                 </>}</td>
               </tr>)}</tbody>

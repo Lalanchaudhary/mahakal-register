@@ -3,10 +3,23 @@ import test from "node:test";
 import {
   makeReportSnapshot,
   dailyHisabHeading,
+  numberedHeading,
   normalizeReportRows,
   validateReportMetadata,
   validateRowsForFinalization,
 } from "./daily-hisab";
+
+test("same-day slips get sequential headings and keep their number when edited", () => {
+  const base = dailyHisabHeading("MANOJ JI", "2026-12-23");
+  const titles = ["OTHER JI", base + " EXTRA"];
+  for (const suffix of ["", " - 2", " - 3", " - 4"]) {
+    const title = numberedHeading(base, titles);
+    assert.equal(title, base + suffix);
+    titles.push(title);
+  }
+  assert.equal(numberedHeading(base, titles, titles[3]), base + " - 2");
+  assert.equal(numberedHeading(base, [base.toLowerCase(), base + " - 9"]), base + " - 10");
+});
 
 test("normalizes and recalculates report rows with the default commission", () => {
   const result = normalizeReportRows([{

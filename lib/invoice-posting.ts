@@ -4,7 +4,7 @@ import Report, { type IDailyHisabReport } from "../models/DailyHisabReport";
 import Entry from "../models/LedgerTransaction";
 import Party from "../models/PartyAccount";
 import User from "../models/AppUser";
-import { dailyHisabHeading, makeReportSnapshot, normalizeReportRows, validateRowsForFinalization } from "./daily-hisab";
+import { dailyHisabHeading, numberedHeading, makeReportSnapshot, normalizeReportRows, validateRowsForFinalization } from "./daily-hisab";
 import { checkedTotal, settlementSides } from "./invoice-settlement";
 import { LedgerError, movement, normalizeParty } from "./ledger";
 import { lockParties, reviseEntry } from "./ledger-write";
@@ -51,7 +51,11 @@ export async function persistInvoice(report: Invoice, actor: string, input: Reco
     const party = await Party.findOne({ _id: account, ownerAdminId: actor }).select("name").session(session).lean();
     if (!party || normalizeParty(report.clientName) !== party.name) throw new LedgerError("This name does not exist");
     report.clientName = party.name;
-    report.title = dailyHisabHeading(party.name + " JI", report.reportDate);
+    const base = dailyHisabHeading(party.name + " JI", report.reportDate);
+    const sameDay = await Report.find({ reportDate: report.reportDate })
+      .select("title").session(session).lean();
+    const current = sameDay.find(item => String(item._id) === sourceReportId);
+    report.title = numberedHeading(base, sameDay.map(item => item.title), current?.title);
     report.titleKey = report.title.toLowerCase();
     report.partyAccountId = account;
     report.counterpartyAccountId = counterId;

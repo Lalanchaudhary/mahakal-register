@@ -12,7 +12,6 @@ import {
   Check,
   Copy,
   LoaderCircle,
-  Plus,
   RefreshCw,
   ScanText,
   ShieldCheck,
@@ -34,7 +33,6 @@ import {
   normalizeClientPL,
   normalizeUsername,
   parseClientPL,
-  validateUsernameCell,
   type NormalizedColumnCoordinates,
   type ParsedScreenshotRow,
   type SkippedTableRow,
@@ -42,6 +40,7 @@ import {
 import { sumMoney, resolveIDPercentage, type IDPercentageMapping } from "@/lib/financial-calculations";
 import { copyInvoiceImage } from "@/lib/invoice-pdf";
 import { reviewCalculation } from "@/lib/invoice-settlement";
+import { hasSettlementData } from "@/lib/settlement-editor";
 import { InvoiceSettlement, useInvoiceSettlement } from "@/components/InvoiceSettlement";
 import { dailyHisabHeading } from "@/lib/daily-hisab";
 import { extractScreenshotTable, validateTableCoordinates } from "@/lib/table-ocr";
@@ -166,10 +165,7 @@ export default function ScreenshotUploadPage() {
   const [tableCoordinates, setTableCoordinates] = useState<NormalizedColumnCoordinates>(DEFAULT_TABLE_COORDINATES);
   const [calibratingImageId, setCalibratingImageId] = useState<string | null>(null);
   const [previewImageId, setPreviewImageId] = useState<string | null>(null);
-  const [addRowOpen, setAddRowOpen] = useState(false);
   const [manualSourceId, setManualSourceId] = useState("");
-  const [manualUsername, setManualUsername] = useState("");
-  const [manualAmount, setManualAmount] = useState("");
 
   const [notice, setNotice] = useState("");
   const [idMasterPercentages, setIDMasterPercentages] = useState<IDPercentageMapping[]>([]);
@@ -179,7 +175,7 @@ export default function ScreenshotUploadPage() {
   usePageKeys({
     canLeave: () => {
       if (persistingScreenshots) return false;
-      const dirty = images.length || extractedRows.length || reportName || settlement.dirty || manualUsername || manualAmount;
+      const dirty = images.length || extractedRows.length || reportName || settlement.dirty;
       return !!committedId || !dirty || window.confirm("Leave without saving this invoice?");
     },
   });
@@ -257,21 +253,47 @@ export default function ScreenshotUploadPage() {
     [extractedRows],
   );
   const duplicateRows = useMemo(() => extractedRows.filter((row) => row.duplicateCount > 1).length, [extractedRows]);
-  const reviewed = extractedRows.map(row => {
+  const enteredRows = extractedRows.filter(hasSettlementData);
+  const reviewed = enteredRows.map(row => {
     const percentage = effectiveRowPercentage(row).percentage;
     return reviewCalculation(row.username, row.rawAmount, percentage, row.manualCommissionPercent);
   });
   const reviewCount = reviewed.filter(row => !row).length;
   const settlementTotal = sumMoney(reviewed.map(row => row?.settlementAmount ?? "0"));
-  const canContinue = extractedRows.length > 0 && !duplicateRows && !reviewCount &&
+  const canContinue = enteredRows.length > 0 && !duplicateRows && !reviewCount &&
     masterLookupState !== "loading" && !persistingScreenshots && !busy;
 
   const previewImage = images.find((image) => image.id === previewImageId) ?? null;
   const calibratingImage = images.find((image) => image.id === calibratingImageId) ?? null;
 
+  const pendingFiles = useRef<File[]>([]);
+  const processingFiles = useRef(false);
+
   async function addFiles(fileList: FileList | File[]) {
-    if (busy) return;
-    const incoming = Array.from(fileList);
+    if (committedId || persistingScreenshots) return;
+    if (busy && !processingFiles.current) {
+      setNotice("Please wait for the current extraction to finish before adding images.");
+      return;
+    }
+    pendingFiles.current.push(...Array.from(fileList));
+    if (processingFiles.current) return;
+    processingFiles.current = true;
+    setBusy(true);
+    try {
+      while (pendingFiles.current.length) {
+        setProgress(0);
+        setProgressLabel("Checking screenshots...");
+        await processFiles(pendingFiles.current.splice(0));
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not process screenshots.");
+    } finally {
+      processingFiles.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function processFiles(incoming: File[]) {
     const availableSlots = Math.max(0, MAX_IMAGE_COUNT - imagesRef.current.length);
     const candidates = incoming.slice(0, availableSlots);
     const accepted: Array<{ file: File; sha256: string; width: number | null; height: number | null }> = [];
@@ -329,12 +351,23 @@ export default function ScreenshotUploadPage() {
       width: item.width,
       height: item.height,
     }));
-    setImages((current) => [...current, ...additions]);
-    setExtractedRows([]);
-    setSkippedRows([]);
-    setExtractionWarnings([]);
-    setExtractionErrors([]);
+    const nextImages = [...imagesRef.current, ...additions];
+    imagesRef.current = nextImages;
+    setImages(nextImages);
+    await extractNewImages(additions);
   }
+  useEffect(() => {
+    function pasteImages(event: ClipboardEvent) {
+      if (event.defaultPrevented || !event.clipboardData || calibratingImage || previewImage || committedId || persistingScreenshots) return;
+      const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith("image/") || ACCEPTED_EXTENSIONS.test(file.name));
+      if (!files.length) return;
+      event.preventDefault();
+      void addFiles(files);
+    }
+    window.addEventListener("paste", pasteImages);
+    return () => window.removeEventListener("paste", pasteImages);
+  });
+
 
   function onSelect(event: ChangeEvent<HTMLInputElement>) {
     if (event.target.files) void addFiles(event.target.files);
@@ -391,7 +424,7 @@ export default function ScreenshotUploadPage() {
             }
           : row,
       );
-      return mergeExtractedRows(updated, updated);
+      return appendIfComplete(mergeExtractedRows(updated, updated), id);
     });
   }
 
@@ -455,6 +488,19 @@ export default function ScreenshotUploadPage() {
       }
     }
     return { rows: allRows, skippedRows: allSkippedRows, warnings, errors };
+  }
+
+  async function extractNewImages(batch: ImageItem[]) {
+    setActiveImage(imagesRef.current.findIndex(image => image.id === batch[0].id));
+    const result = await runOcrOnScreenshots(batch);
+    setExtractedRows(current => mergeExtractedRows([...current, ...result.rows], current));
+    setSkippedRows(current => [...current, ...result.skippedRows]);
+    setExtractionWarnings(current => [...current, ...result.warnings]);
+    setExtractionErrors(current => [...current, ...result.errors]);
+    setProgressLabel("Values ready to review");
+    if (result.errors.length) {
+      setNotice(previous => [previous, "Some screenshots could not be read. Try a clearer screenshot."].filter(Boolean).join(" "));
+    }
   }
 
   async function startExtraction() {
@@ -530,17 +576,27 @@ export default function ScreenshotUploadPage() {
     });
   }
 
+  function appendIfComplete(rows: OcrReviewRow[], editedId: string) {
+    const last = rows.at(-1);
+    if (!last || last.id !== editedId || last.extractionMethod !== "manual" || !last.rawAmount.trim()) return rows;
+    const percentage = effectiveRowPercentage(last).percentage;
+    return reviewCalculation(last.username, last.rawAmount, percentage, last.manualCommissionPercent)
+      ? appendManualRow(rows) : rows;
+  }
+
   function addManualMissingRow() {
+    setExtractedRows(appendManualRow);
+  }
+
+  function appendManualRow(current: OcrReviewRow[]) {
     const sourceImage = images.find((img) => img.id === manualSourceId) ?? images[0];
-    const cleanUser = manualUsername.trim().toUpperCase();
-    const rawAmt = manualAmount.trim().replace(/\s+/g, "");
     const nextRowNumber =
-      extractedRows.filter((r) => r.sourceId === (sourceImage?.id ?? "manual")).reduce((m, r) => Math.max(m, r.sourceRowNumber), 0) + 1;
+      current.filter((r) => r.sourceId === (sourceImage?.id ?? "manual")).reduce((m, r) => Math.max(m, r.sourceRowNumber), 0) + 1;
 
     const candidate: ParsedScreenshotRow = {
-      username: cleanUser,
-      rawAmount: rawAmt,
-      amount: parseClientPL(rawAmt),
+      username: "",
+      rawAmount: "",
+      amount: null,
       usernameConfidence: null,
       amountConfidence: null,
       confidence: null,
@@ -551,16 +607,7 @@ export default function ScreenshotUploadPage() {
       extractionMethod: "manual",
       issues: [],
     };
-    if (!validateUsernameCell(cleanUser).valid) {
-      candidate.issues.push("Confirm username format.");
-    }
-    if (candidate.amount === null) {
-      candidate.issues.push("Enter a valid Client(P/L) amount.");
-    }
-    setExtractedRows((current) => mergeExtractedRows([...current, candidate], current));
-    setManualUsername("");
-    setManualAmount("");
-    setAddRowOpen(false);
+    return mergeExtractedRows([...current, candidate], current);
   }
 
   async function continueToDailyHisab() {
@@ -611,7 +658,7 @@ export default function ScreenshotUploadPage() {
       /* Proceed even if image persistence has a transient error; screenshotRefs remain intact. */
     }
 
-    const verifiedRows = extractedRows.map((row) => {
+    const verifiedRows = enteredRows.map((row) => {
       const pct = effectiveRowPercentage(row);
       return {
         id: row.id,
@@ -788,7 +835,7 @@ export default function ScreenshotUploadPage() {
                 <UploadCloud size={24} />
               </div>
               <p className="mt-4 text-sm font-semibold text-gray-800">Drag and drop screenshots here</p>
-              <p className="mt-1 text-xs text-gray-500">or choose images from your device</p>
+              <p className="mt-1 text-xs text-gray-500">Paste with Ctrl+V or ⌘V, or browse your device. Extraction starts automatically.</p>
               <button
                 type="button"
                 disabled={busy}
@@ -885,15 +932,17 @@ export default function ScreenshotUploadPage() {
                     <SlidersHorizontal size={16} /> Calibrate layout
                   </button>
                 )}
+                {images.length > 0 && !busy && !extractedRows.length && (
                 <button
                   type="button"
                   onClick={() => void startExtraction()}
                   disabled={!images.length || busy}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
                 >
-                  {busy ? <LoaderCircle size={17} className="animate-spin" /> : <ScanText size={17} />}
-                  {busy ? "Extracting..." : "Start extraction"}
+                  <ScanText size={17} /> Retry extraction
                 </button>
+                )}
+
               </div>
             </div>
             {busy && (
@@ -916,7 +965,7 @@ export default function ScreenshotUploadPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-bold text-gray-900">Settlement rows</h3>
                     <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-                      {extractedRows.length} rows
+                    {enteredRows.length} rows
                     </span>
                     {duplicateRows > 0 && (
                       <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
@@ -927,16 +976,6 @@ export default function ScreenshotUploadPage() {
                   <p className="mt-1 text-xs text-gray-500">Edit names, amounts, and percentages in place. Totals recalculate automatically.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualSourceId(images[0]?.id ?? "");
-                      setAddRowOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                  >
-                    <Plus size={14} /> Add missing row
-                  </button>
                   {exactDuplicateCount > 0 && (
                     <button
                       type="button"
@@ -965,10 +1004,27 @@ export default function ScreenshotUploadPage() {
                 </div>
               </div>
 
-              {addRowOpen && (
-                <div className="border-b border-blue-100 bg-blue-50/40 p-4 sm:px-5">
-                  <div className="flex flex-wrap items-end gap-3">
-                    {images.length > 0 && (
+              {(!busy || extractedRows.length > 0) && (
+                <fieldset className="min-w-0" disabled={persistingScreenshots || !!committedId}>
+                <OcrReviewTable
+                  settlement={settlement}
+                  settlementTotal={settlementTotal}
+                  rows={extractedRows}
+                  mappings={idMasterPercentages}
+                  pattern={pattern}
+                  onChangeName={(id, value) => updateRow(id, "username", value)}
+                  onChangeAmount={(id, value) => updateRow(id, "rawAmount", value)}
+                  onChangePercentage={(id, manualPercentage) =>
+                    setExtractedRows((current) => appendIfComplete(current.map((row) => (row.id === id ? { ...row, manualPercentage, verified: false } : row)), id))
+                  }
+                  onChangeCommission={(id, manualCommissionPercent) =>
+                    setExtractedRows((current) => appendIfComplete(current.map((row) => (row.id === id ? { ...row, manualCommissionPercent, verified: false } : row)), id))
+                  }
+                  reportName={reportName}
+                  reportDate={reportDate}
+                  onChangeReportName={setReportName}
+                  onAddRow={addManualMissingRow}
+                  sourcePicker={images.length > 1 && (
                       <label className="text-xs font-semibold text-gray-600">
                         Source screenshot
                         <select
@@ -983,69 +1039,10 @@ export default function ScreenshotUploadPage() {
                           ))}
                         </select>
                       </label>
-                    )}
-                    <label className="text-xs font-semibold text-gray-600">
-                      Username
-                      <input
-                        value={manualUsername}
-                        onChange={(e) => setManualUsername(e.target.value)}
-                        placeholder="e.g. 1RGANIL50MJA"
-                        className="mt-1 block rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-800"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">
-                      Client (P/L)
-                      <input
-                        value={manualAmount}
-                        onChange={(e) => setManualAmount(e.target.value)}
-                        placeholder="e.g. -2,450.00"
-                        className="mt-1 block rounded-lg border border-gray-200 bg-white px-3 py-2 font-mono text-xs text-gray-800"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={addManualMissingRow}
-                      disabled={!manualUsername.trim() && !manualAmount.trim()}
-                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                    >
-                      Insert row
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAddRowOpen(false)}
-                      className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {extractedRows.length === 0 && !busy && <p className="px-5 py-10 text-center text-sm text-slate-500">No account rows are ready yet. Add a screenshot to begin.</p>}
-
-              {extractedRows.length > 0 && (
-                <fieldset className="min-w-0" disabled={persistingScreenshots || !!committedId}>
-                <OcrReviewTable
-                  settlement={settlement}
-                  settlementTotal={settlementTotal}
-                  rows={extractedRows}
-                  mappings={idMasterPercentages}
-                  pattern={pattern}
-                  onChangeName={(id, value) => updateRow(id, "username", value)}
-                  onChangeAmount={(id, value) => updateRow(id, "rawAmount", value)}
-                  onChangePercentage={(id, manualPercentage) =>
-                    setExtractedRows((current) => current.map((row) => (row.id === id ? { ...row, manualPercentage, verified: false } : row)))
-                  }
-                  onChangeCommission={(id, manualCommissionPercent) =>
-                    setExtractedRows((current) => current.map((row) => (row.id === id ? { ...row, manualCommissionPercent, verified: false } : row)))
-                  }
-                  reportName={reportName}
-                  reportDate={reportDate}
-                  onChangeReportName={setReportName}
-                  onAddRow={() => setAddRowOpen(true)}
+                  )}
                   onRemove={removeExtractedRow}
                 />
-                <InvoiceSettlement state={settlement} total={settlementTotal} />
+                {extractedRows.length > 0 && <InvoiceSettlement state={settlement} total={settlementTotal} />}
                 </fieldset>
               )}
 

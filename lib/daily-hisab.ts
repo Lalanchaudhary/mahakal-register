@@ -148,6 +148,21 @@ export function validateReportMetadata(titleValue: unknown, dateValue: unknown) 
   return { title, reportDate };
 }
 
+export function numberedHeading(base: string, titles: string[], current?: string) {
+  const prefix = base.toLowerCase();
+  let highest = 0;
+  for (const title of titles) {
+    const key = title.toLowerCase();
+    if (!key.startsWith(prefix)) continue;
+    const suffix = key.slice(prefix.length);
+    if (suffix && !/^ - [1-9]\d*$/.test(suffix)) continue;
+    if (title === current) return title;
+    const number = suffix ? Number(suffix.slice(3)) : 1;
+    if (Number.isSafeInteger(number)) highest = Math.max(highest, number);
+  }
+  return highest ? base + " - " + (highest + 1) : base;
+}
+
 export function dailyHisabHeading(nameValue: string, dateValue: string) {
   const name = nameValue.trim();
   const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(dateValue) ? new Date(`${dateValue}T00:00:00.000Z`) : null;

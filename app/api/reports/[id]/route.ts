@@ -115,7 +115,7 @@ async function handlePUT(request: NextRequest, { params }: Context) {
     }
     const before = makeReportSnapshot(report);
     const key = titleKey(metadata.title);
-    const duplicate = await DailyHisabReport.exists(titleDuplicateFilter(metadata.reportDate, metadata.title, report._id));
+    const duplicate = !report.partyAccountId && await DailyHisabReport.exists(titleDuplicateFilter(metadata.reportDate, metadata.title, report._id));
     if (duplicate) return json({ success: false, message: "A report with this title and date already exists." }, { status: 409 });
     report.title = metadata.title;
     report.clientName = clientName;

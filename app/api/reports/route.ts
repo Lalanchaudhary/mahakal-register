@@ -22,17 +22,6 @@ function titleKey(title: string) {
   return title.trim().toLocaleLowerCase("en-US");
 }
 
-function titleDuplicateFilter(reportDate: string, title: string) {
-  const escaped = title.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return {
-    reportDate,
-    $or: [
-      { titleKey: titleKey(title) },
-      { title: { $regex: `^${escaped}$`, $options: "i" } },
-    ],
-  };
-}
-
 async function handleGET(request: NextRequest) {
   const authError = requireAppAuth(request);
   if (authError) return authError;
@@ -141,9 +130,6 @@ async function handlePOST(request: NextRequest) {
 
     await connectDB();
     const key = titleKey(metadata.title);
-    if (await DailyHisabReport.exists(titleDuplicateFilter(metadata.reportDate, metadata.title))) {
-      return json({ success: false, message: "A report with this title and date already exists." }, { status: 409 });
-    }
     const masterRows = await IDMaster.find({ isActive: true }).select("idName percentage").lean();
     const activeMasterPercentages = new Map(masterRows.map((master) => [master.idName.toUpperCase(), String(master.percentage)]));
     for (const row of normalized.rows) {

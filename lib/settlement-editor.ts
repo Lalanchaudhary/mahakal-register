@@ -1,5 +1,15 @@
 export type EditableAmountColumn = "positive" | "negative";
 
+export function hasSettlementData(row: {
+  username: string;
+  rawAmount: string;
+  manualPercentage?: string;
+  manualCommissionPercent?: string;
+}) {
+  return Boolean(row.username.trim() || row.rawAmount.trim() ||
+    row.manualPercentage?.trim() || row.manualCommissionPercent?.trim());
+}
+
 export function amountCellValue(sourceAmount: string, column: EditableAmountColumn) {
   const negative = sourceAmount.trim().startsWith("-");
   if (column === "positive") return negative ? "0.00" : sourceAmount;

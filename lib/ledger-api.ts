@@ -101,8 +101,8 @@ export async function removeParty({ owner, id }: Scope) {
   return Account.db.transaction(async session => {
     if (await Report.exists({ ownerAdminId: owner, $or: [{ partyAccountId: id }, { counterpartyAccountId: id }] }).session(session))
       throw new LedgerError("Cannot delete a party linked to an invoice", 409);
-    const history = [...sides(id), { "audit.before.creditPartyId": id }, { "audit.before.debitPartyId": id }];
-    if (await Entry.exists({ ownerAdminId: owner, $or: history }).session(session)) throw new LedgerError("Cannot delete a party with transaction history", 409);
+    if (await Entry.exists({ ownerAdminId: owner, deletedAt: null, $or: sides(id) }).session(session))
+      throw new LedgerError("Cannot delete a party with active transactions", 409);
     const result = await Account.deleteOne({ _id: id, ownerAdminId: owner }, { session });
     if (!result.deletedCount) throw new LedgerError("Party not found", 404);
     return { id };

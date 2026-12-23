@@ -24,6 +24,25 @@ test("MongoDB ledger API with real indexes, transactions and signed sessions", {
     name, nameKey: name, passwordHash: "unused", role: name === "root" ? "superadmin" : "admin",
   })));
   const [alice, bob, root] = users;
+  await t.test("only superadmin can reset admin passwords and old credentials stop working", async () => {
+    const { requireSuperAdmin } = await import("./app-auth");
+    const { updateAdminPassword, authenticateAppUser } = await import("./app-users");
+    for (const actor of [alice, root]) {
+      const token = createAppSession({ role: actor.role, userId: actor.id, name: actor.name });
+      const request = new NextRequest("http://localhost/api/users/" + alice.id, {
+        method: "PATCH", headers: { cookie: APP_SESSION_COOKIE + "=" + token, origin: "http://localhost" },
+      });
+      assert.equal(requireSuperAdmin(request, true)?.status, actor === root ? undefined : 403);
+    }
+    const oldPassword = randomUUID(), newPassword = randomUUID();
+    assert.equal((await updateAdminPassword(root.id, newPassword))?.status, 404);
+    assert.equal((await updateAdminPassword(alice.id, "short"))?.status, 400);
+    assert.equal(await updateAdminPassword(alice.id, oldPassword), null);
+    assert.ok(await authenticateAppUser(alice.name, oldPassword));
+    assert.equal(await updateAdminPassword(alice.id, newPassword), null);
+    assert.equal(await authenticateAppUser(alice.name, oldPassword), null);
+    assert.ok(await authenticateAppUser(alice.name, newPassword));
+  });
   type Action = Parameters<typeof api.endpoint>[0];
   async function call(user: typeof alice, action: Action, method = "GET", body?: unknown, id = "", admin = "", status = method === "POST" ? 201 : 200) {
     const cookie = createAppSession({ role: user.role, userId: String(user._id), name: user.name });
@@ -147,8 +166,10 @@ test("MongoDB ledger API with real indexes, transactions and signed sessions", {
     const balances = (await call(alice, api.parties)) as { balance: string }[];
     assert.equal(balances.reduce((sum, a) => sum + BigInt(a.balance), BigInt(0)), BigInt(0));
     await call(alice, api.changeEntry, "DELETE", { version: 1 }, row.id);
-    await call(alice, api.removeParty, "DELETE", undefined, third, "", 409);
     assert.equal((await read(third)).length, 0);
+    await call(alice, api.removeParty, "DELETE", {}, third);
+    await call(alice, api.parties, "GET", undefined, third, "", 404);
+    assert.ok((await Entry.findById(row.id))?.deletedAt);
   });
 
   await t.test("dashboard scopes lifetime, today, deleted movements, recent rows and unassigned invoices", async () => {
@@ -178,7 +199,7 @@ test("MongoDB ledger API with real indexes, transactions and signed sessions", {
       return (await response.json()).data;
     };
     const global = await dashboard(root);
-    assert.deepEqual(global.totals, { admins: 2, active: 2, accounts: 5, transactions: 2, today: 1,
+    assert.deepEqual(global.totals, { admins: 2, active: 2, accounts: 4, transactions: 2, today: 1,
       invoices: 3, unassigned: 1, positive: "5110", negative: "-5110" });
     assert.equal(global.chart.reduce((sum, point) => sum + point.count, 0), 2);
     assert.equal(global.overview.find(a => a.name === "alice")?.invoices, 1);

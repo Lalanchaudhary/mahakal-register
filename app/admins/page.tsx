@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, LoaderCircle, Shield, Trash2, UserPlus, X } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import { useToast } from "@/components/ToastProvider";
@@ -12,6 +12,60 @@ function displayDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(date);
+}
+
+function PasswordEditor({ user }: { user: AppUserRow }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const toast = useToast();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const password = fields.get("password");
+    if (password !== fields.get("confirm")) return setError("Passwords do not match.");
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/users/${user.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || "Could not update password.");
+      dialog.current?.close();
+      toast("success", `Password updated for ${user.name}.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update password.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <>
+    <button type="button" className="mr-2 rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50" onClick={() => dialog.current?.showModal()}>Change password</button>
+    <dialog ref={dialog} aria-label={`Change password for ${user.name}`} className="m-auto w-[min(24rem,92vw)] rounded-xl p-5 text-left shadow-xl backdrop:bg-slate-900/40"
+      onCancel={event => { if (saving) event.preventDefault(); }}
+      onClose={event => { event.currentTarget.querySelector("form")?.reset(); setError(""); }}>
+      <form onSubmit={submit}>
+        <h2 className="font-bold text-slate-900">Change password for {user.name}</h2>
+        <p className="mt-1 text-sm text-slate-500">Use 8–128 characters.</p>
+        <fieldset disabled={saving}>
+          {["password", "confirm"].map(field => <label key={field} className="mt-4 block text-sm font-semibold text-slate-700">
+            {field === "password" ? "New password" : "Confirm new password"}
+            <input name={field} required type="password" minLength={8} maxLength={128} autoComplete="new-password" className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2" />
+          </label>)}
+          {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+          <div className="mt-5 flex justify-end gap-3 text-sm font-semibold">
+            <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+            <button className="rounded-lg bg-blue-700 px-4 py-2 text-white">{saving ? "Updating…" : "Update password"}</button>
+          </div>
+        </fieldset>
+      </form>
+    </dialog>
+  </>;
 }
 
 export default function AdminsPage() {
@@ -155,6 +209,7 @@ export default function AdminsPage() {
                           <td className="px-5 py-4 text-slate-700">{user.role === "superadmin" ? "Super admin" : "Admin"}</td>
                           <td className="px-5 py-4 text-slate-700">{displayDate(user.createdAt)}</td>
                           <td className="px-5 py-4 text-right">
+                            {user.role === "admin" && <PasswordEditor user={user} />}
                             {user.role === "admin" ? <button type="button" onClick={() => void removeAdmin(user)} disabled={removingId === user.id} className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60">{removingId === user.id ? <LoaderCircle size={14} className="animate-spin" /> : <Trash2 size={14} />}Remove</button> : <span className="text-xs text-slate-400">Protected</span>}
                           </td>
                         </tr>

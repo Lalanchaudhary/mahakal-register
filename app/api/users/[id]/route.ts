@@ -1,7 +1,8 @@
 import { timed, json } from "@/lib/api-timing";
 import { NextRequest } from "next/server";
 import { readAppSession, requireSuperAdmin } from "@/lib/app-auth";
-import { deleteAdminUser } from "@/lib/app-users";
+import { deleteAdminUser, updateAdminPassword } from "@/lib/app-users";
+import { readJsonBody } from "@/lib/request-validation";
 import { classifyMongoError } from "@/lib/mongodb";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -22,3 +23,19 @@ async function handleDELETE(request: NextRequest, context: RouteContext) {
 }
 
 export const DELETE = timed(handleDELETE);
+
+export const PATCH = timed(async (request: NextRequest, context: RouteContext) => {
+  const denied = requireSuperAdmin(request, true);
+  if (denied) return denied;
+  const body = await readJsonBody(request, 4096);
+  if (!body.success) return json({ success: false, message: body.message }, { status: body.status });
+  const password = (body.data as { password?: unknown } | null)?.password;
+  if (typeof password !== "string") return json({ success: false, message: "Enter a new password." }, { status: 400 });
+  try {
+    const error = await updateAdminPassword((await context.params).id, password);
+    if (error) return json({ success: false, message: error.message }, { status: error.status });
+    return json({ success: true }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return json({ success: false, message: classifyMongoError(error) }, { status: 503 });
+  }
+});

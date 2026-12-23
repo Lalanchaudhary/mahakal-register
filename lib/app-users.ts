@@ -1,7 +1,7 @@
 import "server-only";
-import connectDB from "@/lib/mongodb";
-import { hashPassword, verifyPassword } from "@/lib/password";
-import AppUser, { type AppRole, type IAppUser } from "@/models/AppUser";
+import connectDB from "./mongodb";
+import { hashPassword, verifyPassword } from "./password";
+import AppUser, { type AppRole, type IAppUser } from "../models/AppUser";
 
 export const ADMIN_PASSWORD_MIN = 8;
 export const ADMIN_PASSWORD_MAX = 128;
@@ -102,6 +102,18 @@ export async function createAdminUser(name: string, password: string): Promise<{
     if (duplicateKey(error)) return { ok: false, status: 409, message: "An account with this name already exists." };
     throw error;
   }
+}
+
+export async function updateAdminPassword(id: string, password: string) {
+  if (!/^[a-f0-9]{24}$/i.test(id)) return { status: 400, message: "Invalid admin ID." };
+  if (password.length < ADMIN_PASSWORD_MIN || password.length > ADMIN_PASSWORD_MAX)
+    return { status: 400, message: `Password must be ${ADMIN_PASSWORD_MIN}–${ADMIN_PASSWORD_MAX} characters.` };
+  await connectDB();
+  const result = await AppUser.updateOne(
+    { _id: id, role: "admin" },
+    { $set: { passwordHash: await hashPassword(password) } },
+  );
+  return result.matchedCount ? null : { status: 404, message: "Admin not found." };
 }
 
 export async function deleteAdminUser(id: string, actorId: string): Promise<{ ok: true } | { ok: false; message: string; status: 400 | 404 }> {

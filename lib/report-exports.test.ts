@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { unzipSync, strFromU8 } from "fflate";
-import { createExcelBlob, createPdfBlob, filenameForReport, type ExportReport } from "./report-exports";
+import { createExcelBlob, jpgRows, filenameForReport, type ExportReport } from "./report-exports";
 
 function makeReport(rowCount: number): ExportReport {
   return {
@@ -45,28 +45,18 @@ test("Excel export keeps the nine columns, saved negatives, totals, filters, pan
   assert.match(styles, /numFmtId="164" formatCode="#,##0\.00/);
 });
 
-test("PDF filename uses the client name and report date", () => {
+test("JPG filename uses the client name and report date", () => {
   const report = { ...makeReport(1), clientName: "Northwind Client" };
-  assert.equal(filenameForReport(report, "pdf"), "Northwind-Client-2026-12-18.pdf");
+  assert.equal(filenameForReport(report, "jpg"), "Northwind-Client-2026-12-18.jpg");
 });
 
-test("PDF export paginates large reports and returns a landscape PDF", async () => {
-  const report = makeReport(240);
-  const blob = await createPdfBlob(report);
-  const pdfBytes = new Uint8Array(await blob.arrayBuffer());
-  const pdfText = Buffer.from(pdfBytes).toString("latin1");
-  const pageCount = (pdfText.match(/\/Type \/Page\b/g) ?? []).length;
-  const mediaBox = pdfText.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/);
-
-  assert.equal(blob.type, "application/pdf");
-  assert.ok(pageCount > 1);
-  assert.ok(mediaBox);
-  assert.ok(Number(mediaBox[1]) > Number(mediaBox[2]), "PDF pages should be landscape.");
-});
-
-test("PDF export accepts row-specific commission rates and the saved report heading", async () => {
-  const report = { ...makeReport(2), title: "MANOJ JI DAILY ID HISAB 18-12-2026 (FRI)" };
-  const blob = await createPdfBlob(report);
-  assert.equal(blob.type, "application/pdf");
-  assert.ok(blob.size > 1000);
+test("JPG table uses Indian grouping, signed amounts and one final settlement line", () => {
+  const report = makeReport(2);
+  report.rows[0].settlementAmount = "149531.00";
+  const rows = jpgRows(report);
+  assert.equal(rows.length, 5);
+  assert.deepEqual(rows[3].slice(2, 7), ["", "-10,000.00", "50.00%", "-5,000.00", "10.00%"]);
+  assert.deepEqual(rows[4].slice(-2), ["1,44,881.00", "APKA"]);
+  assert.equal(rows[0][8], rows[4][7]);
+  assert.equal(jpgRows(makeReport(300)).length, 303);
 });

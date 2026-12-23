@@ -14,7 +14,7 @@ import { useToast } from "@/components/ToastProvider";
 import { DEFAULT_USERNAME_PATTERN } from "@/lib/ocr-parser";
 import { amountCellValue, sourceAmountFromCell } from "@/lib/settlement-editor";
 import { dailyHisabHeading } from "@/lib/daily-hisab";
-import { createExcelBlob, createPdfBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
+import { createExcelBlob, createJpgBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
 import {
   calculateFinancialRow,
   formatClientPLColumns,
@@ -175,8 +175,8 @@ export default function DailyHisabPage() {
   const settlement = useInvoiceSettlement(clientName);
   const [linked, setLinked] = useState(true);
   const [businessBrand, setBusinessBrand] = useState<{ businessName: string; address: string; contactDetails: string; logoDataUrl: string }>({ businessName: "ID Hisab Manager", address: "", contactDetails: "", logoDataUrl: "" });
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
-  const [pdfPreviewFilename, setPdfPreviewFilename] = useState("settlement-statement.pdf");
+  const [jpgPreviewUrl, setJpgPreviewUrl] = useState<string | null>(null);
+  const [jpgPreviewFilename, setJpgPreviewFilename] = useState("settlement-statement.jpg");
   const [reportDate, setReportDate] = useState("");
   const [screenshotRefsText, setScreenshotRefsText] = useState("");
   const [screenshotIds, setScreenshotIds] = useState<string[]>([]);
@@ -252,7 +252,7 @@ export default function DailyHisabPage() {
         if (!active || !response.ok || !result.success || !result.data) return;
         const { businessName, address, contactDetails, logoDataUrl } = result.data;
         setBusinessBrand({ businessName, address, contactDetails, logoDataUrl });
-      }).catch(() => { /* PDF exports can use the standard business name if settings are unavailable. */ });
+      }).catch(() => { /* JPG exports can use the standard business name if settings are unavailable. */ });
       if (imported) {
         try {
           const transfer = JSON.parse(imported) as VerifiedImport;
@@ -509,11 +509,11 @@ export default function DailyHisabPage() {
         if (!response.ok || !result.success || !result.data) throw new Error(result.message || "Could not save report.");
       }
       hydrateReport(result.data);
-      let pdfWarning = "";
+      let jpgWarning = "";
       try {
-        await saveUpdatedPdf(result.data);
+        await saveUpdatedJpg(result.data);
       } catch (reason) {
-        pdfWarning = reason instanceof Error ? reason.message : "Could not save the updated invoice PDF.";
+        jpgWarning = reason instanceof Error ? reason.message : "Could not save the updated invoice JPG.";
       }
       if (isNew) sessionStorage.removeItem(IMPORT_KEY);
       await refreshReports();
@@ -523,9 +523,9 @@ export default function DailyHisabPage() {
           ? "Changes saved. An audit entry was added to this finalized report."
           : "Draft saved successfully.");
       toast("success", targetStatus === "finalized" ? "Report finalized successfully." : "Report saved successfully.");
-      if (pdfWarning) {
-        setError(`Report changes were saved, but the updated PDF could not be saved: ${pdfWarning}`);
-        toast("error", `Report saved, but the updated PDF could not be saved: ${pdfWarning}`);
+      if (jpgWarning) {
+        setError(`Report changes were saved, but the updated JPG could not be saved: ${jpgWarning}`);
+        toast("error", `Report saved, but the updated JPG could not be saved: ${jpgWarning}`);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save report.");
@@ -566,7 +566,7 @@ export default function DailyHisabPage() {
     setError("");
     try {
       const report = buildExportReport();
-      const blob = format === "xlsx" ? await createExcelBlob(report) : await createPdfBlob(report);
+      const blob = format === "xlsx" ? await createExcelBlob(report) : await createJpgBlob(report);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -580,21 +580,21 @@ export default function DailyHisabPage() {
     }
   }
 
-  async function previewCurrentPdf() {
+  async function previewCurrentJpg() {
     setError("");
     try {
       const report = buildExportReport();
-      const blob = await createPdfBlob(report);
-      if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
-      setPdfPreviewUrl(URL.createObjectURL(blob));
-      setPdfPreviewFilename(filenameForReport(report, "pdf"));
+      const blob = await createJpgBlob(report);
+      if (jpgPreviewUrl) URL.revokeObjectURL(jpgPreviewUrl);
+      setJpgPreviewUrl(URL.createObjectURL(blob));
+      setJpgPreviewFilename(filenameForReport(report, "jpg"));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
-      toast("error", reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
+      setError(reason instanceof Error ? reason.message : "Could not prepare JPG preview.");
+      toast("error", reason instanceof Error ? reason.message : "Could not prepare JPG preview.");
     }
   }
 
-  async function saveUpdatedPdf(report: SavedReport) {
+  async function saveUpdatedJpg(report: SavedReport) {
     const exportReport: ExportReport = {
       title: report.title,
       clientName: report.clientName,
@@ -616,20 +616,20 @@ export default function DailyHisabPage() {
         settlementAmount: row.settlementAmount ?? null,
       })),
     };
-    const pdf = await createPdfBlob(exportReport);
+    const pdf = await createJpgBlob(exportReport);
     const pdfDataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("Could not prepare the updated invoice PDF."));
+      reader.onerror = () => reject(new Error("Could not prepare the updated invoice JPG."));
       reader.readAsDataURL(pdf);
     });
     const response = await fetch(`/api/reports/${report._id}/pdf`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pdfDataUrl, version: report.__v, fileName: filenameForReport(exportReport, "pdf") }),
+      body: JSON.stringify({ pdfDataUrl, version: report.__v, fileName: filenameForReport(exportReport, "jpg") }),
     });
     const result = await response.json() as ApiResult<unknown>;
-    if (!response.ok || !result.success) throw new Error(result.message || "Could not save the updated invoice PDF.");
+    if (!response.ok || !result.success) throw new Error(result.message || "Could not save the updated invoice JPG.");
   }
 
   return (
@@ -665,7 +665,7 @@ export default function DailyHisabPage() {
           </div>
 
           <section className="dashboard-card">
-            <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:p-5"><div><h3 className="font-bold text-gray-900">Settlement table</h3><p className="mt-1 text-xs text-gray-500">Edit values directly. Calculations update immediately; each ID has its own commission rate.</p></div><div className="flex flex-wrap items-center gap-2"><label className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search ID" className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-400 sm:w-40" /></label><button onClick={addRow} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"><Plus size={15} />Add row</button><button onClick={() => void previewCurrentPdf()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Eye size={15} />Preview PDF</button><button onClick={() => void exportCurrent("pdf")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={15} />PDF</button><button onClick={() => void exportCurrent("xlsx")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileSpreadsheet size={15} />Excel</button></div></div>
+            <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:p-5"><div><h3 className="font-bold text-gray-900">Settlement table</h3><p className="mt-1 text-xs text-gray-500">Edit values directly. Calculations update immediately; each ID has its own commission rate.</p></div><div className="flex flex-wrap items-center gap-2"><label className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search ID" className="w-full rounded-lg border border-gray-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-400 sm:w-40" /></label><button onClick={addRow} className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"><Plus size={15} />Add row</button><button onClick={() => void previewCurrentJpg()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Eye size={15} />Preview JPG</button><button onClick={() => void exportCurrent("jpg")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={15} />JPG</button><button onClick={() => void exportCurrent("xlsx")} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileSpreadsheet size={15} />Excel</button></div></div>
 
             {loading ? <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500"><LoaderCircle size={18} className="animate-spin" />Loading saved reports...</div>
               : rows.length === 0 ? <div className="px-5 py-16 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600"><Archive size={22} /></div><p className="mt-4 font-semibold text-gray-800">No rows in this report</p><p className="mt-1 text-sm text-gray-500">Upload screenshots or add a row manually.</p><button onClick={addRow} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-blue-600"><Plus size={16} />Add your first row</button></div>
@@ -721,7 +721,7 @@ export default function DailyHisabPage() {
           </div>
         </div>
       )}
-      {pdfPreviewUrl && <div role="dialog" aria-modal="true" aria-label="Settlement PDF preview" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-6"><div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><div><h2 className="font-semibold text-slate-900">Statement preview</h2><p className="text-xs text-slate-500">{pdfPreviewFilename}</p></div><button type="button" onClick={() => { URL.revokeObjectURL(pdfPreviewUrl); setPdfPreviewUrl(null); }} aria-label="Close PDF preview" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div><iframe title="Client settlement statement PDF" src={pdfPreviewUrl} className="min-h-0 flex-1 bg-slate-100" /><div className="flex justify-end gap-2 border-t border-slate-200 p-3"><button type="button" onClick={() => { URL.revokeObjectURL(pdfPreviewUrl); setPdfPreviewUrl(null); }} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Close</button><a href={pdfPreviewUrl} download={pdfPreviewFilename} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Download PDF</a></div></div></div>}
+      {jpgPreviewUrl && <div role="dialog" aria-modal="true" aria-label="Settlement JPG preview" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-6"><div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><div><h2 className="font-semibold text-slate-900">Statement preview</h2><p className="text-xs text-slate-500">{jpgPreviewFilename}</p></div><button type="button" onClick={() => { URL.revokeObjectURL(jpgPreviewUrl); setJpgPreviewUrl(null); }} aria-label="Close JPG preview" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div><div className="min-h-0 flex-1 overflow-auto bg-slate-100"><img alt="Client settlement statement" src={jpgPreviewUrl} className="w-full h-auto" /></div><div className="flex justify-end gap-2 border-t border-slate-200 p-3"><button type="button" onClick={() => { URL.revokeObjectURL(jpgPreviewUrl); setJpgPreviewUrl(null); }} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Close</button><a href={jpgPreviewUrl} download={jpgPreviewFilename} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Download JPG</a></div></div></div>}
     </div>
   );
 }

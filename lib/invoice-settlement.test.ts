@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { reviewCalculation, settlementSides, checkedTotal } from "./invoice-settlement";
 import { normalizeReportRows, validateRowsForFinalization } from "./daily-hisab";
-import { downloadInvoicePdf } from "./invoice-pdf";
+import { downloadInvoiceJpg } from "./invoice-pdf";
 
 test("zero amounts and zero percentages pass review and finalization, missing values fail", () => {
   for (const [amount, pct] of [["0", "55"], ["-1250.50", "0"], ["0.00", "0"]]) {
@@ -25,7 +25,7 @@ test("settlement uses the signed row total once and keeps precise paise", () => 
   assert.throws(() => checkedTotal([{ settlementAmount: null }]));
 });
 
-test("failed PDF persistence retries the PDF only and downloads the regenerated file", async t => {
+test("failed JPG persistence retries the JPG only and downloads the regenerated file", async t => {
   const oldReader = globalThis.FileReader;
   const oldDocument = globalThis.document;
   const oldFetch = globalThis.fetch;
@@ -37,17 +37,20 @@ test("failed PDF persistence retries the PDF only and downloads the regenerated 
       result = "";
       onload?: () => void;
       async readAsDataURL(blob: Blob) {
-        this.result = "data:application/pdf;base64," + Buffer.from(await blob.arrayBuffer()).toString("base64");
+        this.result = "data:image/jpeg;base64," + Buffer.from(await blob.arrayBuffer()).toString("base64");
         this.onload?.();
       }
     },
-    document: { createElement: () => ({ click: () => { downloads++; } }) },
+    document: { createElement: (tag: string) => tag === "canvas" ? {
+      getContext: () => ({ measureText: () => ({ width: 10 }), fillRect() {}, fillText() {}, strokeRect() {} }),
+      toBlob: (done: (blob: Blob) => void) => done(new Blob([new Uint8Array([255, 216, 255])], { type: "image/jpeg" })),
+    } : { click: () => { downloads++; } } },
   });
   globalThis.fetch = async (url, init) => {
     if (init?.method === "POST") {
       assert.equal(url, "/api/reports/abc/pdf");
       const body = JSON.parse(String(init.body));
-      assert.match(body.pdfDataUrl, /^data:application\/pdf;base64,JVBER/);
+      assert.match(body.pdfDataUrl, /^data:image\/jpeg;base64,\/9j\//);
       assert.equal(body.version, 2);
       writes++;
       return Response.json({ success: writes > 1 }, { status: writes === 1 ? 503 : 200 });
@@ -56,9 +59,9 @@ test("failed PDF persistence retries the PDF only and downloads the regenerated 
     assert.equal(url, "/api/reports/abc");
     return Response.json({ success: true, data: { _id: "abc", __v: 2, title: "ABC", reportDate: "2026-12-19", rows: [row] } });
   };
-  await assert.rejects(downloadInvoicePdf("abc"), /PDF could not be saved/);
+  await assert.rejects(downloadInvoiceJpg("abc"), /JPG could not be saved/);
   assert.equal(downloads, 0);
-  await downloadInvoicePdf("abc");
+  await downloadInvoiceJpg("abc");
   assert.equal(writes, 2);
   assert.equal(downloads, 1);
 });

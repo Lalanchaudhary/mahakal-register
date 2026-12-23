@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import { useToast } from "@/components/ToastProvider";
-import { createExcelBlob, createPdfBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
+import { createExcelBlob, createJpgBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
 
 type ReportRow = {
   rowId: string;
@@ -101,8 +101,8 @@ function ReportExportButtons({ reportId, exporting, onDownload, onShare, compact
     ? "rounded-lg p-2 text-gray-500 hover:bg-green-50 hover:text-green-700 disabled:opacity-50"
     : "inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50";
   return <div className={`flex ${compact ? "justify-end" : "flex-wrap"} gap-1`}>
-    {(["xlsx", "pdf"] as const).map((format) => {
-      const label = format === "xlsx" ? "Excel" : "PDF";
+    {(["xlsx", "jpg"] as const).map((format) => {
+      const label = format === "xlsx" ? "Excel" : "JPG";
       const busyDownload = exporting === `${reportId}:${format}`;
       const busyShare = exporting === `${reportId}:share:${format}`;
       return <span key={format} className="inline-flex gap-1">
@@ -211,7 +211,7 @@ export default function ReportHistoryPage() {
     try {
       const report = await getReportForExport(reportId);
       const exportReport = toExportReport(report);
-      const blob = format === "xlsx" ? await createExcelBlob(exportReport) : await createPdfBlob(exportReport);
+      const blob = format === "xlsx" ? await createExcelBlob(exportReport) : await createJpgBlob(exportReport);
       const filename = filenameForReport(exportReport, format);
       downloadBlob(blob, filename);
       setSuccess(`Downloaded ${filename}.`);
@@ -228,7 +228,7 @@ export default function ReportHistoryPage() {
     try {
       const report = await getReportForExport(reportId);
       const exportReport = toExportReport(report);
-      const blob = format === "xlsx" ? await createExcelBlob(exportReport) : await createPdfBlob(exportReport);
+      const blob = format === "xlsx" ? await createExcelBlob(exportReport) : await createJpgBlob(exportReport);
       const filename = filenameForReport(exportReport, format);
       const file = new File([blob], filename, { type: blob.type });
       if (navigator.share && navigator.canShare?.({ files: [file] })) {

@@ -10,7 +10,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Download,
+  Copy,
   LoaderCircle,
   Plus,
   RefreshCw,
@@ -40,7 +40,7 @@ import {
   type SkippedTableRow,
 } from "@/lib/ocr-parser";
 import { sumMoney, resolveIDPercentage, type IDPercentageMapping } from "@/lib/financial-calculations";
-import { downloadInvoicePdf } from "@/lib/invoice-pdf";
+import { copyInvoiceImage } from "@/lib/invoice-pdf";
 import { reviewCalculation } from "@/lib/invoice-settlement";
 import { InvoiceSettlement, useInvoiceSettlement } from "@/components/InvoiceSettlement";
 import { dailyHisabHeading } from "@/lib/daily-hisab";
@@ -569,14 +569,12 @@ export default function ScreenshotUploadPage() {
     setPersistingScreenshots(true);
     setNotice("");
     try {
-      if (committedId) {
-        await downloadInvoicePdf(committedId);
-        toast("success", "Invoice PDF downloaded.");
-        router.push("/invoices");
-        return;
-      }
-      const linkFields = settlement.payload(settlementTotal);
-      await submitInvoice(linkFields);
+      const invoiceId = committedId
+        ? Promise.resolve(committedId)
+        : submitInvoice(settlement.payload(settlementTotal));
+      await copyInvoiceImage(invoiceId);
+      toast("success", "Invoice saved. Image copied. Paste in WhatsApp with Ctrl+V.");
+      router.push("/invoices");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not save invoice";
       setNotice(message);
@@ -669,9 +667,7 @@ export default function ScreenshotUploadPage() {
     if (!saveResponse.ok || !saved.success || !saved.data) throw new Error(saved.message || "Could not save the invoice.");
 
     setCommittedId(saved.data._id);
-    await downloadInvoicePdf(saved.data._id);
-    toast("success", "Invoice saved and downloaded.");
-    router.push("/invoices");
+    return saved.data._id;
   }
 
   return (
@@ -1058,7 +1054,7 @@ export default function ScreenshotUploadPage() {
                 <div className="flex flex-col gap-3 border-t border-gray-100 bg-white p-4 text-xs text-gray-500 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <span className="flex items-start gap-2">
                     <ShieldCheck size={15} className="mt-0.5 shrink-0 text-blue-600" />
-                    {committedId ? "Invoice saved. Retry PDF without posting again." : masterLookupError && reviewCount ? masterLookupError : duplicateRows
+                    {committedId ? "Invoice saved. Retry copying without posting again." : masterLookupError && reviewCount ? masterLookupError : duplicateRows
                       ? `Resolve ${duplicateRows} repeated ID entr${duplicateRows === 1 ? "y" : "ies"} before continuing.`
                       : reviewCount
                       ? `${reviewCount} row${reviewCount === 1 ? "" : "s"} need a valid ID, amount, percentage or commission before continuing.`
@@ -1071,8 +1067,8 @@ export default function ScreenshotUploadPage() {
                     className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
                   >
                     {persistingScreenshots && <LoaderCircle size={15} className="animate-spin" />}
-                    {persistingScreenshots ? "Processing..." : committedId ? "Retry PDF" : "Save & Download PDF"}
-                    {!persistingScreenshots && <Download size={16} />}
+                    {persistingScreenshots ? "Processing..." : committedId ? "Retry Copy" : "Save & Copy"}
+                    {!persistingScreenshots && <Copy size={16} />}
                   </button>
                 </div>
               )}

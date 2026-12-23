@@ -24,7 +24,7 @@ export type ExportReport = {
   rows: ExportTransaction[];
 };
 
-export type ExportFormat = "xlsx" | "pdf";
+export type ExportFormat = "xlsx" | "jpg";
 
 const HEADERS = ["SR. NO.", "ID NAME", "CL AMT (+)", "CL AMT (-)", "%", "AFTER %", "COMM.", "COMM. AMT", "SET. AMT"];
 const MONEY_COLUMNS = ["clientPLPositive", "clientPLNegative", "afterPercentage", "commissionAmount", "settlementAmount"] as const;
@@ -35,25 +35,6 @@ function numberCell(value: string | null | undefined) {
   return Number.isFinite(numeric) ? numeric : 0;
 }
 
-function amountText(value: string | null | undefined) {
-  const raw = value ?? "0.00";
-  const negative = raw.startsWith("-");
-  const unsigned = negative ? raw.slice(1) : raw;
-  const [whole = "0", fraction = ""] = unsigned.split(".");
-  const groupedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const decimals = fraction.length >= 2 ? fraction : fraction.padEnd(2, "0");
-  return `${negative ? "-" : ""}${groupedWhole}.${decimals}`;
-}
-
-function negativeAmountText(value: string | null | undefined) {
-  const amount = amountText(value);
-  return Number(value ?? 0) === 0 ? amount : `-${amount}`;
-}
-
-function printableUsername(value: string) {
-  return value.match(/.{1,12}/g)?.join("\n") ?? value;
-}
-
 function reportTotals(report: ExportReport) {
   return Object.fromEntries(MONEY_COLUMNS.map((key) => [
     key,
@@ -62,7 +43,7 @@ function reportTotals(report: ExportReport) {
 }
 
 function exportFilename(report: ExportReport, extension: ExportFormat) {
-  const label = (extension === "pdf" ? report.clientName : report.title) || report.title;
+  const label = (extension === "jpg" ? report.clientName : report.title) || report.title;
   const title = label.trim().replace(/[^a-z0-9_-]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 48);
   return `${title || "ID-Hisab"}-${report.reportDate}.${extension}`;
 }
@@ -148,308 +129,92 @@ export async function createExcelBlob(report: ExportReport) {
 
 
 
-export async function createPdfBlob(report: ExportReport) {
-  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
-    import("jspdf"),
-    import("jspdf-autotable"),
-  ]);
-
-  const document = new jsPDF({
-    orientation: "landscape",
-    unit: "mm",
-    format: "a4",
-    compress: true,
-  });
-
-  const totals = reportTotals(report);
-  const businessName = report.businessName?.trim() || "ID Hisab Manager";
-  const pageWidth = document.internal.pageSize.getWidth();
-  const pageHeight = document.internal.pageSize.getHeight();
-
-  const left = 8;
-  const right = pageWidth - 8;
-
-  // BUSINESS LOGO
-  if (report.logoDataUrl && /^data:image\/(png|jpeg);base64,/i.test(report.logoDataUrl)) {
-    try {
-      document.addImage(
-        report.logoDataUrl,
-        /^data:image\/png/i.test(report.logoDataUrl) ? "PNG" : "JPEG",
-        left,
-        7,
-        15,
-        15
-      );
-    } catch {
-      // Ignore invalid logo
-    }
-  }
-
-  // BUSINESS NAME
-  const textX = report.logoDataUrl ? 27 : left;
-
-  document.setFont("helvetica", "bold");
-  document.setFontSize(16);
-  document.setTextColor(15, 32, 57);
-  document.text(businessName, textX, 13, { maxWidth: 115 });
-
-  document.setFont("helvetica", "bold");
-  document.setFontSize(9);
-  document.setTextColor(65, 75, 90);
-
-  let infoY = 20;
-
-  if (report.businessAddress) {
-    document.text(report.businessAddress, textX, infoY, {
-      maxWidth: 110,
-    });
-    infoY += 5;
-  }
-
-  if (report.businessContact) {
-    document.text(report.businessContact, textX, infoY, {
-      maxWidth: 110,
-    });
-  }
-
-  // REPORT DETAILS
-  document.setFont("helvetica", "bold");
-  document.setFontSize(14);
-  document.setTextColor(15, 32, 57);
-
-  document.text(report.title, right, 11, {
-    align: "right",
-    maxWidth: 155,
-  });
-
-  document.setFont("helvetica", "bold");
-  document.setFontSize(9);
-  document.setTextColor(65, 75, 90);
-
-  document.text(
-    `Report No. ${report.reportNumber || report.reportDate}`,
-    right,
-    18,
-    { align: "right" }
-  );
-
-  document.text(`Date: ${report.reportDate}`, right, 23, {
-    align: "right",
-  });
-
-  document.text(`Client: ${report.clientName?.trim() || "—"}`, right, 28, {
-    align: "right",
-  });
-
-  // SUMMARY CARDS
-  const summaryItems = [
-    ["TOTAL POSITIVE AMOUNT", amountText(totals.clientPLPositive)],
-    ["TOTAL NEGATIVE AMOUNT", negativeAmountText(totals.clientPLNegative)],
-    ["TOTAL COMMISSION", amountText(totals.commissionAmount)],
-    ["NET SETTLEMENT", amountText(totals.settlementAmount)],
-  ];
-
-  const cardY = 33;
-  const cardWidth = (pageWidth - 16 - 12) / 4;
-  const cardHeight = 16;
-
-  summaryItems.forEach(([label, value], index) => {
-    const x = left + index * (cardWidth + 4);
-
-    document.setDrawColor(170, 180, 195);
-    document.setFillColor(255, 245, 120);
-
-    document.roundedRect(
-      x,
-      cardY,
-      cardWidth,
-      cardHeight,
-      1.5,
-      1.5,
-      "FD"
-    );
-
-    document.setFont("helvetica", "bold");
-    document.setFontSize(8);
-    document.setTextColor(40, 45, 55);
-
-    document.text(label, x + 3, cardY + 5);
-
-    document.setFont("helvetica", "bold");
-    document.setFontSize(12);
-    document.setTextColor(15, 32, 57);
-
-    document.text(value, x + 3, cardY + 12.5);
-  });
-
-  // TABLE BODY
-  const body = report.rows.map((row, index) => [
-    String(index + 1),
-    printableUsername(row.idName),
-    amountText(row.clientPLPositive),
-    negativeAmountText(row.clientPLNegative),
-    `${row.percentageUsed ?? row.percentage}%`,
-    amountText(row.afterPercentage),
-    numberCell(row.clientPLNegative) > 0
-      ? `${row.commissionPercent}%`
-      : "",
-    amountText(row.commissionAmount),
-    amountText(row.settlementAmount),
-  ]);
-
-  // TOTAL ROW
-  body.push([
-    "",
-    "TOTAL",
-    amountText(totals.clientPLPositive),
-    negativeAmountText(totals.clientPLNegative),
-    "",
-    amountText(totals.afterPercentage),
-    "",
-    amountText(totals.commissionAmount),
-    amountText(totals.settlementAmount),
-  ]);
-
-  const totalRowIndex = body.length - 1;
-  const pageCountToken = "{total_pages_count_string}";
-
-  // PDF TABLE
-  autoTable(document, {
-    head: [HEADERS],
-    body,
-
-    startY: 53,
-
-    margin: {
-      top: 9,
-      right: 8,
-      bottom: 14,
-      left: 8,
-    },
-
-    tableWidth: "auto",
-    showHead: "everyPage",
-    rowPageBreak: "avoid",
-    theme: "grid",
-
-    // BODY FONT
-    styles: {
-      font: "helvetica",
-      fontStyle: "bold",
-      fontSize: 10,
-      cellPadding: 2.2,
-      minCellHeight: 8,
-      overflow: "ellipsize",
-      valign: "middle",
-      textColor: [35, 42, 52],
-      lineColor: [160, 170, 185],
-      lineWidth: 0.2,
-    },
-
-    // HEADER DESIGN
-    headStyles: {
-      fillColor: [255, 235, 0],
-      textColor: [0, 0, 0],
-      fontStyle: "bold",
-      fontSize: 11,
-      minCellHeight: 10,
-      halign: "center",
-      valign: "middle",
-    },
-
-    // COLUMN WIDTHS
-    columnStyles: {
-      0: { cellWidth: 13, halign: "center" },
-      1: { cellWidth: 47, halign: "left" },
-      2: { cellWidth: 32, halign: "right" },
-      3: { cellWidth: 32, halign: "right" },
-      4: { cellWidth: 15, halign: "center" },
-      5: { cellWidth: 32, halign: "right" },
-      6: { cellWidth: 16, halign: "center" },
-      7: { cellWidth: 32, halign: "right" },
-      8: { cellWidth: 32, halign: "right" },
-    },
-
-    // ROW COLORS AND TOTAL HIGHLIGHT
-    didParseCell: (data) => {
-      if (data.section !== "body") return;
-
-      // Alternate row colors
-      if (
-        data.row.index % 2 === 1 &&
-        data.row.index !== totalRowIndex
-      ) {
-        data.cell.styles.fillColor = [245, 249, 255];
-      }
-
-      // TOTAL ROW
-      if (data.row.index === totalRowIndex) {
-        data.cell.styles.fillColor = [255, 235, 0];
-        data.cell.styles.fontStyle = "bold";
-        data.cell.styles.fontSize = 10;
-        data.cell.styles.textColor = [0, 0, 0];
-        data.cell.styles.minCellHeight = 10;
-      }
-
-      // NEGATIVE AMOUNTS IN RED
-      if (
-        data.column.index >= 2 &&
-        data.column.index !== 4 &&
-        data.column.index !== 6
-      ) {
-        const value = String(data.cell.raw ?? "");
-
-        if (value.startsWith("-")) {
-          data.cell.styles.textColor = [190, 25, 40];
-        }
-      }
-    },
-
-    // FOOTER
-    didDrawPage: (data) => {
-      document.setDrawColor(190, 198, 208);
-
-      document.line(
-        left,
-        pageHeight - 10,
-        right,
-        pageHeight - 10
-      );
-
-      document.setFont("helvetica", "bold");
-      document.setFontSize(9);
-      document.setTextColor(65, 75, 90);
-
-      document.text(businessName, left, pageHeight - 5);
-
-      document.setFont("helvetica", "bold");
-      document.setFontSize(8);
-
-      document.text(
-        "Confidential - Client Settlement Statement",
-        pageWidth / 2,
-        pageHeight - 5,
-        { align: "center" }
-      );
-
-      document.text(
-        `Page ${data.pageNumber} of ${pageCountToken}`,
-        right,
-        pageHeight - 5,
-        { align: "right" }
-      );
-    },
-  });
-
-  if (typeof document.putTotalPages === "function") {
-    document.putTotalPages(pageCountToken);
-  }
-
-  return document.output("blob");
-}
-
-
-
 export function filenameForReport(report: ExportReport, format: ExportFormat) {
   return exportFilename(report, format);
+}
+
+const indianMoney = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function jpgRows(report: ExportReport) {
+  const totals = reportTotals(report);
+  const money = (value: string | null) => indianMoney.format(numberCell(value));
+  const net = money(totals.settlementAmount);
+  const rate = (value: number) => value.toFixed(2) + "%";
+  const rows = report.rows.map((row, index) => {
+    const loss = Math.abs(numberCell(row.clientPLNegative));
+    const gain = numberCell(row.clientPLPositive);
+    return [
+      String(index + 1), row.idName, gain ? String(gain) : "", loss ? indianMoney.format(-loss) : "",
+      rate(numberCell(row.percentageUsed ?? row.percentage)), money(row.afterPercentage),
+      loss ? rate(row.commissionPercent) : "", money(row.commissionAmount), money(row.settlementAmount),
+    ];
+  });
+  // Keep the last numbered line for the settlement, without unused spreadsheet rows.
+  return [
+    ["0", "", "S", String(-Math.abs(numberCell(totals.clientPLNegative))), "", money(totals.afterPercentage), "", money(totals.commissionAmount), net],
+    HEADERS,
+    ...rows,
+    [String(rows.length + 1), "", "", "", "", "0.00", "", net, net.startsWith("-") ? "MERA" : net === "0.00" ? "SETTLED" : "APKA"],
+  ];
+}
+
+export function renderReportCanvas(report: ExportReport) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Image export is unavailable in this browser.");
+  const rows = jpgRows(report);
+  const title = report.title.replace(/ (\([A-Z]{3}\))$/, "$1");
+  const font = (size: number) => 'bold ' + size + 'px Verdana, Arial, sans-serif';
+  const widths = [88, 155, 155, 155, 88, 155, 88, 170, 170];
+  const sizes = [18, 20];
+  rows.forEach((row, i) => {
+    ctx.font = font(sizes[i] ?? 16);
+    row.forEach((value, j) => {
+      widths[j] = Math.max(widths[j], Math.ceil(ctx.measureText(value).width) + 5);
+    });
+  });
+  ctx.font = font(23);
+  const width = widths.reduce((a, b) => a + b);
+  const height = 31 + 26 + 27 + (rows.length - 2) * 23;
+  canvas.width = width + 1;
+  canvas.height = height + 1;
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffff00";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeRect(0.5, 0.5, width, 31);
+  ctx.fillStyle = "black";
+  ctx.textAlign = "center";
+  ctx.font = font(23);
+  ctx.fillText(title, width / 2, 16, width - 8);
+  let y = 31;
+  rows.forEach((row, i) => {
+    const h = i === 0 ? 26 : i === 1 ? 27 : 23;
+    const last = i === rows.length - 1;
+    ctx.font = font(sizes[i] ?? 16);
+    let x = 0;
+    row.forEach((value, j) => {
+      const w = widths[j];
+      const blue = i === 0 && [5, 7, 8].includes(j);
+      ctx.fillStyle = blue ? "#47b3dc" : i === 1 || (last && j >= 7) ? "#ffff00" : "white";
+      ctx.fillRect(x + 1, y + 1, w - 1, h - 1);
+      ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+      ctx.fillStyle = j >= 2 && value.startsWith("-") && !(i === 0 && j === 3) ? "#f00" : "#000";
+      ctx.textAlign = j === 8 && i > 1 ? (last ? "left" : "right") : "center";
+      ctx.fillText(value, x + (ctx.textAlign === "right" ? w - 3 : ctx.textAlign === "left" ? 3 : w / 2), y + h / 2 + 1);
+      x += w;
+    });
+    y += h;
+  });
+  return canvas;
+}
+
+export async function createJpgBlob(report: ExportReport): Promise<Blob> {
+  return encodeReportImage(renderReportCanvas(report), "image/jpeg");
+}
+
+export function encodeReportImage(canvas: HTMLCanvasElement, type: "image/jpeg" | "image/png"): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob?.type === type ? resolve(blob) :
+      reject(new Error("Could not create image. The report may exceed browser image limits.")), type, 0.97);
+  });
 }

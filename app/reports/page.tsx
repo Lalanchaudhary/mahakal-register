@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import { useToast } from "@/components/ToastProvider";
-import { createExcelBlob, createPdfBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
+import { createExcelBlob, createJpgBlob, filenameForReport, type ExportFormat, type ExportReport } from "@/lib/report-exports";
 
 type ReportSummary = {
   _id: string;
@@ -62,8 +62,8 @@ export default function ExportReportsPage() {
   const [exporting, setExporting] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [pdfPreview, setPdfPreview] = useState<{ url: string; fileName: string; reportId: string } | null>(null);
-  const [savingPdf, setSavingPdf] = useState(false);
+  const [jpgPreview, setJpgPreview] = useState<{ url: string; fileName: string; reportId: string } | null>(null);
+  const [savingJpg, setSavingJpg] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -119,7 +119,7 @@ export default function ExportReportsPage() {
         logoDataUrl: brand?.logoDataUrl,
         rows: result.data.rows,
       };
-      const blob = format === "xlsx" ? await createExcelBlob(exportPayload) : await createPdfBlob(exportPayload);
+      const blob = format === "xlsx" ? await createExcelBlob(exportPayload) : await createJpgBlob(exportPayload);
       const filename = filenameForReport(exportPayload, format);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -137,7 +137,7 @@ export default function ExportReportsPage() {
     }
   }
 
-  async function previewPdf(reportId: string) {
+  async function previewJpg(reportId: string) {
     setExporting(`${reportId}:preview`);
     setError("");
     try {
@@ -148,48 +148,48 @@ export default function ExportReportsPage() {
       const settingsResponse = await fetch("/api/business-settings", { cache: "no-store" });
       const settingsResult = await settingsResponse.json() as { success: boolean; data?: BusinessBrand };
       const brand = settingsResult.success ? settingsResult.data : undefined;
-      const blob = await createPdfBlob({ title: result.data.title, clientName: result.data.clientName, reportDate: result.data.reportDate, reportNumber: reportId, businessName: brand?.businessName, businessAddress: brand?.address, businessContact: brand?.contactDetails, logoDataUrl: brand?.logoDataUrl, rows: result.data.rows });
-      setPdfPreview({ url: URL.createObjectURL(blob), fileName: filenameForReport({ title: result.data.title, clientName: result.data.clientName, reportDate: result.data.reportDate, rows: result.data.rows }, "pdf"), reportId });
+      const blob = await createJpgBlob({ title: result.data.title, clientName: result.data.clientName, reportDate: result.data.reportDate, reportNumber: reportId, businessName: brand?.businessName, businessAddress: brand?.address, businessContact: brand?.contactDetails, logoDataUrl: brand?.logoDataUrl, rows: result.data.rows });
+      setJpgPreview({ url: URL.createObjectURL(blob), fileName: filenameForReport({ title: result.data.title, clientName: result.data.clientName, reportDate: result.data.reportDate, rows: result.data.rows }, "jpg"), reportId });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
-      toast("error", reason instanceof Error ? reason.message : "Could not prepare PDF preview.");
+      setError(reason instanceof Error ? reason.message : "Could not prepare JPG preview.");
+      toast("error", reason instanceof Error ? reason.message : "Could not prepare JPG preview.");
     } finally { setExporting(null); }
   }
 
-  async function savePreviewPdf() {
-    if (!pdfPreview) return;
-    setSavingPdf(true);
+  async function savePreviewJpg() {
+    if (!jpgPreview) return;
+    setSavingJpg(true);
     try {
-      const blobResponse = await fetch(pdfPreview.url);
+      const blobResponse = await fetch(jpgPreview.url);
       const blob = await blobResponse.blob();
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Could not read generated PDF."));
+        reader.onerror = () => reject(new Error("Could not read generated JPG."));
         reader.readAsDataURL(blob);
       });
-      const response = await fetch(`/api/reports/${pdfPreview.reportId}/pdf`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pdfDataUrl: dataUrl, fileName: pdfPreview.fileName }) });
+      const response = await fetch(`/api/reports/${jpgPreview.reportId}/pdf`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pdfDataUrl: dataUrl, fileName: jpgPreview.fileName }) });
       const result = await response.json() as { success: boolean; message?: string };
-      if (!response.ok || !result.success) throw new Error(result.message || "Could not save PDF.");
-      setReports((current) => current.map((report) => report._id === pdfPreview.reportId ? { ...report, pdfFileName: pdfPreview.fileName, pdfSavedAt: new Date().toISOString() } : report));
-      setSuccess("PDF saved with this report. You can download it again from the report list.");
-      toast("success", "PDF saved with this report.");
+      if (!response.ok || !result.success) throw new Error(result.message || "Could not save JPG.");
+      setReports((current) => current.map((report) => report._id === jpgPreview.reportId ? { ...report, pdfFileName: jpgPreview.fileName, pdfSavedAt: new Date().toISOString() } : report));
+      setSuccess("JPG saved with this report. You can download it again from the report list.");
+      toast("success", "JPG saved with this report.");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not save PDF.");
-      toast("error", reason instanceof Error ? reason.message : "Could not save PDF.");
-    } finally { setSavingPdf(false); }
+      setError(reason instanceof Error ? reason.message : "Could not save JPG.");
+      toast("error", reason instanceof Error ? reason.message : "Could not save JPG.");
+    } finally { setSavingJpg(false); }
   }
 
-  async function downloadSavedPdf(reportId: string) {
+  async function downloadSavedJpg(reportId: string) {
     const response = await fetch(`/api/reports/${reportId}/pdf`, { cache: "no-store" });
     if (!response.ok) {
       const result = await response.json() as { message?: string };
-      throw new Error(result.message || "Could not download saved PDF.");
+      throw new Error(result.message || "Could not download saved JPG.");
     }
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
-    link.download = reports.find((report) => report._id === reportId)?.pdfFileName || "settlement-statement.pdf";
+    link.download = reports.find((report) => report._id === reportId)?.pdfFileName || "settlement-statement.jpg";
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -214,9 +214,9 @@ export default function ExportReportsPage() {
               <Link href="/" className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-blue-600">
                 <ArrowLeft size={13} /> Dashboard
               </Link>
-              <h2 className="text-2xl font-bold tracking-tight text-gray-900">Excel &amp; PDF Report Exports</h2>
+              <h2 className="text-2xl font-bold tracking-tight text-gray-900">Excel &amp; JPG Report Exports</h2>
               <p className="mt-1 text-sm text-gray-500">
-                Download formatted Excel (.xlsx) workbooks or landscape PDF statements for any saved Daily Hisab report.
+                Download formatted Excel (.xlsx) workbooks or compact JPG statements for any saved Daily Hisab report.
               </p>
             </div>
           </div>
@@ -316,18 +316,18 @@ export default function ExportReportsPage() {
                             <button
                               type="button"
                               disabled={Boolean(exporting)}
-                              onClick={() => void download(report._id, "pdf")}
+                              onClick={() => void download(report._id, "jpg")}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-800 hover:bg-orange-100 disabled:opacity-50"
                             >
-                              {exporting === `${report._id}:pdf` ? (
+                              {exporting === `${report._id}:jpg` ? (
                                 <LoaderCircle size={14} className="animate-spin" />
                               ) : (
                                 <FileText size={14} />
                               )}
-                              PDF
+                              JPG
                             </button>
-                            <button type="button" disabled={Boolean(exporting)} onClick={() => void previewPdf(report._id)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Eye size={14} />Preview</button>
-                            {report.pdfFileName && <button type="button" onClick={() => void downloadSavedPdf(report._id).then(() => toast("success", "Saved PDF downloaded.")).catch((reason: unknown) => { const message = reason instanceof Error ? reason.message : "Could not download saved PDF."; setError(message); toast("error", message); })} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"><Download size={14} />Saved PDF</button>}
+                            <button type="button" disabled={Boolean(exporting)} onClick={() => void previewJpg(report._id)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Eye size={14} />Preview</button>
+                            {report.pdfFileName?.endsWith(".jpg") && <button type="button" onClick={() => void downloadSavedJpg(report._id).then(() => toast("success", "Saved JPG downloaded.")).catch((reason: unknown) => { const message = reason instanceof Error ? reason.message : "Could not download saved JPG."; setError(message); toast("error", message); })} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"><Download size={14} />Saved JPG</button>}
                           </div>
                         </td>
                       </tr>
@@ -339,7 +339,7 @@ export default function ExportReportsPage() {
           </section>
         </div>
       </main>
-      {pdfPreview && <div role="dialog" aria-modal="true" aria-label="PDF statement preview" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-6"><div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><div><h2 className="font-semibold text-slate-900">Statement preview</h2><p className="text-xs text-slate-500">{pdfPreview.fileName}</p></div><button type="button" onClick={() => { URL.revokeObjectURL(pdfPreview.url); setPdfPreview(null); }} aria-label="Close PDF preview" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div><iframe title="Client settlement statement PDF" src={pdfPreview.url} className="min-h-0 flex-1 bg-slate-100" /><div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 p-3"><button type="button" disabled={savingPdf} onClick={() => void savePreviewPdf()} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">{savingPdf ? "Saving PDF..." : "Save PDF with report"}</button><a href={pdfPreview.url} download={pdfPreview.fileName} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Download PDF</a></div></div></div>}
+      {jpgPreview && <div role="dialog" aria-modal="true" aria-label="JPG statement preview" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-6"><div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><div><h2 className="font-semibold text-slate-900">Statement preview</h2><p className="text-xs text-slate-500">{jpgPreview.fileName}</p></div><button type="button" onClick={() => { URL.revokeObjectURL(jpgPreview.url); setJpgPreview(null); }} aria-label="Close JPG preview" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div><div className="min-h-0 flex-1 overflow-auto bg-slate-100"><img alt="Client settlement statement" src={jpgPreview.url} className="w-full h-auto" /></div><div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 p-3"><button type="button" disabled={savingJpg} onClick={() => void savePreviewJpg()} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">{savingJpg ? "Saving JPG..." : "Save JPG with report"}</button><a href={jpgPreview.url} download={jpgPreview.fileName} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Download JPG</a></div></div></div>}
     </div>
   );
 }

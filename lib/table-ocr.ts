@@ -472,7 +472,7 @@ export async function extractScreenshotTable(input: {
     }
 
     rows.push({
-      username: embeddedUsername.username,
+      username: username.username,
       embeddedPercentage: embeddedUsername.percentage,
       rawAmount,
       amount,

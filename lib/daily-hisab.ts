@@ -95,9 +95,9 @@ export function normalizeReportRows(value: unknown, existingRows: IDailyHisabRow
       ? calculateFinancialRow({ srNo: rows.length + 1, idName, sourceClientPL, idPercentage: percentage, commissionPercent })
       : null;
     const originalIDName = prior?.originalIDName
-      ?? (typeof candidate.originalIDName === "string" ? candidate.originalIDName.trim().toUpperCase() : idName);
+      ?? (asString(candidate.originalIDName).trim().toUpperCase() || idName);
     const originalClientPL = prior?.originalClientPL
-      ?? (typeof candidate.originalClientPL === "string" ? candidate.originalClientPL : sourceClientPL);
+      ?? (asString(candidate.originalClientPL).trim() || sourceClientPL);
     const originalPercentage = prior?.originalPercentage
       ?? (typeof candidate.originalPercentage === "string" ? candidate.originalPercentage : percentage || null);
     const confidence = candidate.ocrConfidence;

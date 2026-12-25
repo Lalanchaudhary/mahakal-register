@@ -135,7 +135,7 @@ export function normalizeClientPL(value: string) {
 }
 
 export function cleanUsernameCell(value: string) {
-  return value.normalize("NFKC").trim().replace(/[\s\u00a0]+/g, "").replace(/j$/i, "");
+  return value.normalize("NFKC").trim().replace(/[\s\u00a0]+/g, "").replace(/([^j])j$/, "$1");
 }
 
 export function validateUsernameCell(value: string) {

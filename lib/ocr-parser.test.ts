@@ -76,6 +76,14 @@ test("source usernames remain valid OCR text without an ID Master lookup", () =>
   for (const username of sourceNames) assert.equal(validateUsernameCell(username).valid, true, username);
 });
 
+test("removes only a single trailing lowercase j from OCR usernames", () => {
+  assert.equal(validateUsernameCell("AAKASHTHj ").username, "AAKASHTH");
+  assert.equal(validateUsernameCell("AJ12THj").username, "AJ12TH");
+  for (const name of ["RAJ", "AJ12THjj", "JAGANTH", "Aj12TH"]) {
+    assert.equal(validateUsernameCell(name).username, name);
+  }
+});
+
 test("parses the supplied OCR acceptance rows without inferring username percentages", () => {
   const expectations: Array<[string, string]> = [
     ["AAKASHTH", "1000"], ["AJ12TH", "-4499"], ["HARIKRISHNATH", "-3000"],

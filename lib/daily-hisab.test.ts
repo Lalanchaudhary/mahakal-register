@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import DailyHisabReport from "../models/DailyHisabReport";
 import {
   makeReportSnapshot,
   dailyHisabHeading,
@@ -8,6 +9,22 @@ import {
   validateReportMetadata,
   validateRowsForFinalization,
 } from "./daily-hisab";
+
+test("a manual invoice without images passes finalization and database validation", async () => {
+  const { rows } = normalizeReportRows([{
+    rowId: "manual-1", idName: "AJ12TH", originalIDName: "",
+    sourceClientPL: "-4499", originalClientPL: "", percentage: "12",
+    percentageSource: "Manual", extractionMethod: "manual", verified: true, screenshotRefs: [],
+  }]);
+  assert.ok(rows);
+  assert.equal(rows[0].originalClientPL, "-4499");
+  assert.equal(rows[0].originalIDName, "AJ12TH");
+  assert.ok(!validateRowsForFinalization(rows));
+  await new DailyHisabReport({
+    title: "Manual invoice", reportDate: "2026-12-25", status: "finalized",
+    rows, numberOfIDs: 1, screenshotRefs: [], screenshotIds: [],
+  }).validate();
+});
 
 test("same-day slips get sequential headings and keep their number when edited", () => {
   const base = dailyHisabHeading("MANOJ JI", "2026-12-23");

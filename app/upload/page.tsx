@@ -508,14 +508,14 @@ export default function ScreenshotUploadPage() {
     setBusy(true);
     setProgress(0);
     setActiveImage(0);
-    setExtractedRows([]);
+    setExtractedRows(current => current.filter(row => row.sourceId === "manual"));
     setSkippedRows([]);
     setExtractionWarnings([]);
     setExtractionErrors([]);
     setNotice("");
     try {
       const result = await runOcrOnScreenshots(images);
-      setExtractedRows(mergeExtractedRows(result.rows));
+      setExtractedRows(current => mergeExtractedRows([...current, ...result.rows], current));
       setSkippedRows(result.skippedRows);
       setExtractionWarnings(result.warnings);
       setExtractionErrors(result.errors);
@@ -674,7 +674,7 @@ export default function ScreenshotUploadPage() {
         verified: true,
         ocrConfidence: row.confidence,
         ocrIssues: row.issues,
-        screenshotRefs: [...new Set([row.source])],
+        screenshotRefs: row.sourceId === "manual" ? [] : [row.source],
       };
     });
     const screenshotRefs = [...new Set(verifiedRows.flatMap((row) => row.screenshotRefs))];
@@ -738,7 +738,7 @@ export default function ScreenshotUploadPage() {
                 Prepare today&apos;s settlement
               </h2>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-gray-500">
-                Add account screenshots, review the extracted values in the editable table, and continue to your report.
+                Upload screenshots or enter rows manually, then review and save your invoice.
               </p>
             </div>
             <Link
@@ -844,6 +844,19 @@ export default function ScreenshotUploadPage() {
               >
                 Browse images
               </button>
+              {!extractedRows.length && (
+                <button
+                  type="button"
+                  disabled={busy || persistingScreenshots || !!committedId}
+                  onClick={() => {
+                    addManualMissingRow();
+                    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="ID name row 1"]')?.focus());
+                  }}
+                  className="ml-3 mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                >
+                  + Add manual row
+                </button>
+              )}
             </div>
 
             {images.length > 0 && (

@@ -101,6 +101,8 @@ test("parses the supplied OCR acceptance rows without inferring username percent
 
 test("only the first blank band is treated as a summary; later blank usernames remain review rows", () => {
   assert.equal(classifyUsernameBand("", 0), "summary-or-empty-row");
+  assert.equal(classifyUsernameBand("", 0, { hasHeader: false, isBlankCell: false }), "manual-review");
+  assert.equal(classifyUsernameBand("AJ", 0, { hasHeader: false, confidence: 32 }), "manual-review");
   assert.equal(classifyUsernameBand("", 1), "manual-review");
   assert.equal(classifyUsernameBand("AJ12TH", 1), "data-row");
 });

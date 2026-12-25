@@ -30,6 +30,26 @@ function drawRect(gray: Uint8Array, imgW: number, x0: number, y0: number, x1: nu
   }
 }
 
+test("headerless username badges keep amounts aligned across missing row and column dividers", () => {
+  const width = 620;
+  const height = 7 * 44;
+  const gray = new Uint8Array(width * height).fill(255);
+  for (let y = 0; y < height; y += 44) {
+    drawRect(gray, width, 0, y, width, y + 44, y % 88 ? 234 : 255);
+    drawRect(gray, width, 12, y + 6, y % 88 ? 95 : 174, y + 38, 68);
+    for (let x = 24; x < 80; x += 8) drawRect(gray, width, x, y + 15, x + 3, y + 29, 255);
+    drawRect(gray, width, 545, y + 21, 552, y + 23, 55);
+    drawRect(gray, width, 556, y + 15, 617, y + 29, 55);
+  }
+  const columns = resolveColumnBoundaries({ gray, width, height, header: null, verticalRules: [372] });
+  assert.ok(columns.clientPL.left > 450 && columns.clientPL.right === width);
+  assert.ok(columns.username.right < 300);
+  for (const horizontalRules of [[], [44, 88, 176, 264]]) {
+    const bands = detectDataRowBands({ gray, width, height, columns, horizontalRules, headerBottom: 0, words: [] });
+    assert.deepEqual(bands, Array.from({ length: 7 }, (_, i) => ({ top: i * 44, bottom: (i + 1) * 44, usernameBadge: true })));
+  }
+});
+
 test("10-column header detector locates wrapped multi-line headers below tall top bars", () => {
   const words: OcrWord[] = [
     makeWord("Dashboard", 30, 30, 90, 18),

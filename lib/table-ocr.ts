@@ -263,6 +263,27 @@ async function recognizeCell(
   return { text: words.map((word) => word.text).join(""), words, confidence };
 }
 
+function wordCanvas(cell: ReturnType<typeof prepareCellForOcr>, username: boolean) {
+  const source = grayToCanvas(cell.binary, cell.width, cell.height);
+  let left = cell.width, right = 0, top = cell.height, bottom = 0;
+  cell.binary.forEach((value, i) => {
+    if (value) return;
+    const x = i % cell.width, y = Math.floor(i / cell.width);
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  });
+  if (right < left) return source;
+  const width = right - left + 1, height = bottom - top + 1;
+  const pad = username && width > 8 * height ? 13 : 8;
+  const canvas = document.createElement("canvas");
+  canvas.width = width + 2 * pad;
+  canvas.height = height + 2 * pad;
+  canvas.getContext("2d")!.drawImage(source, left - pad, top - pad, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 function confidenceMean(values: Array<number | null>) {
   const present = values.filter((value): value is number => value !== null && Number.isFinite(value));
   return present.length ? present.reduce((sum, value) => sum + value, 0) / present.length : null;
@@ -361,19 +382,29 @@ export async function extractScreenshotTable(input: {
       cellBottom,
     );
 
-    const userPrepared = prepareCellForOcr(userSub.crop, userSub.width, userSub.height, 3.0, 18);
-    const amountPrepared = prepareCellForOcr(amountSub.crop, amountSub.width, amountSub.height, 3.0, 16);
+    const compact = band.usernameBadge === true;
+    const prepare = (sub: typeof userSub, threshold = 135) => compact
+      ? prepareCellForOcr(sub.crop, sub.width, sub.height, 2, 16, threshold)
+      : prepareCellForOcr(sub.crop, sub.width, sub.height, 3, sub === userSub ? 18 : 16);
+    const userPrepared = prepare(userSub);
+    const amountPrepared = prepare(amountSub);
 
     let usernameOcr: { text: string; words: OcrWord[]; confidence: number | null } = { text: "", words: [], confidence: null };
     if (!userPrepared.isBlank) {
-      const userCanvas = grayToCanvas(userPrepared.binary, userPrepared.width, userPrepared.height);
+      const userCanvas = compact ? wordCanvas(userPrepared, true) : grayToCanvas(userPrepared.binary, userPrepared.width, userPrepared.height);
       usernameOcr = await recognizeCell(
         input.worker,
         userCanvas,
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-",
-        "7" as import("tesseract.js").PSM,
+        (compact ? "8" : "7") as import("tesseract.js").PSM,
       );
-      if (!usernameOcr.text.trim() || (usernameOcr.confidence !== null && usernameOcr.confidence < 60)) {
+      // Only replace an ambiguous digit/letter reading if two other thresholds agree.
+      if (compact && /\d[SOIBZ]/.test(usernameOcr.text)) {
+        const reread = (threshold: number) => recognizeCell(input.worker, wordCanvas(prepare(userSub, threshold), true),
+          "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-", "8" as import("tesseract.js").PSM);
+        const retry = await reread(110);
+        if (retry.text && retry.text !== usernameOcr.text && retry.text === (await reread(120)).text) usernameOcr = retry;
+      } else if (!usernameOcr.text.trim() || (!compact && usernameOcr.confidence !== null && usernameOcr.confidence < 60)) {
         const retry = await recognizeCell(
           input.worker,
           userCanvas,
@@ -388,20 +419,20 @@ export async function extractScreenshotTable(input: {
 
     let amountOcr: { text: string; words: OcrWord[]; confidence: number | null } = { text: "", words: [], confidence: null };
     if (!amountPrepared.isBlank) {
-      const amountCanvas = grayToCanvas(amountPrepared.binary, amountPrepared.width, amountPrepared.height);
+      const amountCanvas = compact ? wordCanvas(amountPrepared, false) : grayToCanvas(amountPrepared.binary, amountPrepared.width, amountPrepared.height);
       amountOcr = await recognizeCell(
         input.worker,
         amountCanvas,
         "0123456789+-.,()₹",
-        "7" as import("tesseract.js").PSM,
+        (compact ? "8" : "7") as import("tesseract.js").PSM,
       );
       const primaryParsed = parseClientPL(amountOcr.text.trim().replace(/\s+/g, ""));
-      if (primaryParsed === null || (amountOcr.confidence !== null && amountOcr.confidence < 65)) {
+      if (primaryParsed === null || (!compact && amountOcr.confidence !== null && amountOcr.confidence < 65)) {
         const retry = await recognizeCell(
           input.worker,
-          amountCanvas,
+          compact ? wordCanvas(prepare(amountSub, 110), false) : amountCanvas,
           "0123456789+-.,()₹",
-          "6" as import("tesseract.js").PSM,
+          (compact ? "8" : "6") as import("tesseract.js").PSM,
         );
         const retryParsed = parseClientPL(retry.text.trim().replace(/\s+/g, ""));
         if (
@@ -435,6 +466,7 @@ export async function extractScreenshotTable(input: {
 
     if (
       classifyUsernameBand(username.username, index, {
+        hasHeader: Boolean(header),
         confidence: usernameOcr.confidence,
         isBlankCell: userPrepared.isBlank,
         hasNumericSummaryValues: amount !== null,

@@ -165,10 +165,11 @@ export function isSummaryOrHeaderUsername(username: string): boolean {
 export function classifyUsernameBand(
   username: string,
   zeroBasedRowIndex: number,
-  options?: { confidence?: number | null; isBlankCell?: boolean; hasNumericSummaryValues?: boolean },
+  options?: { confidence?: number | null; isBlankCell?: boolean; hasNumericSummaryValues?: boolean; hasHeader?: boolean },
 ): "data-row" | "summary-or-empty-row" | "manual-review" {
   const cleaned = cleanUsernameCell(username);
   if (!cleaned || options?.isBlankCell) {
+    if (options?.hasHeader === false && !options.isBlankCell) return "manual-review";
     return zeroBasedRowIndex === 0 ? "summary-or-empty-row" : "manual-review";
   }
   if (isSummaryOrHeaderUsername(cleaned)) return "summary-or-empty-row";
@@ -181,6 +182,7 @@ export function classifyUsernameBand(
     options.confidence !== null &&
     options.confidence < 55
   ) {
+    if (options.hasHeader === false) return "manual-review";
     return "summary-or-empty-row";
   }
   return "data-row";

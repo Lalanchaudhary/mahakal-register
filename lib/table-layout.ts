@@ -19,7 +19,7 @@ export type DetectedHeaderLayout = {
   matchedColumns: number;
 };
 
-export type RowBand = { top: number; bottom: number };
+export type RowBand = { top: number; bottom: number; usernameBadge?: boolean };
 
 export type ResolvedColumns = {
   username: { left: number; right: number };
@@ -139,6 +139,7 @@ export function prepareCellForOcr(
   height: number,
   scale = 2.8,
   pad = 16,
+  inkThreshold?: number,
 ): { binary: Uint8Array; width: number; height: number; isBlank: boolean } {
   if (width <= 0 || height <= 0) {
     return { binary: new Uint8Array(0), width: 0, height: 0, isBlank: true };
@@ -244,12 +245,16 @@ export function prepareCellForOcr(
     const span = Math.max(30, textPeak - pillBg);
 
     normalizedInput.fill(255);
+    const inset = inkThreshold ? Math.min(5, Math.floor((pillBounds.maxY - pillBounds.minY) / 8)) : 0;
     for (let y = pillBounds.minY; y <= pillBounds.maxY; y += 1) {
       for (let x = pillBounds.minX; x <= pillBounds.maxX; x += 1) {
         const val = innerGray[y * width + x];
         // Map pillBg -> 255 (white) and textPeak -> 0 (black)
         const inverted = clamp(Math.round(((textPeak - val) * 255) / span), 0, 255);
-        normalizedInput[y * width + x] = inverted;
+        if (x >= pillBounds.minX + inset && x <= pillBounds.maxX - inset &&
+            y >= pillBounds.minY + inset && y <= pillBounds.maxY - inset) {
+          normalizedInput[y * width + x] = inverted;
+        }
       }
     }
 
@@ -260,7 +265,7 @@ export function prepareCellForOcr(
     let inkPixels = 0;
     for (let y = 0; y < scaled.height; y += 1) {
       for (let x = 0; x < scaled.width; x += 1) {
-        if (scaled.gray[y * scaled.width + x] < 135) {
+        if (scaled.gray[y * scaled.width + x] < (inkThreshold ?? 135)) {
           binary[(y + pad) * outW + (x + pad)] = 0;
           inkPixels += 1;
         }
@@ -279,6 +284,22 @@ export function prepareCellForOcr(
   const scaled = upscaleGrayscaleBilinear(stretched, width, height, scale);
   const sw = scaled.width;
   const sh = scaled.height;
+  if (inkThreshold !== undefined) {
+    // For a tightly cropped number, adaptive thresholding can erase a thin minus.
+    const outW = sw + pad * 2;
+    const outH = sh + pad * 2;
+    const binary = new Uint8Array(outW * outH).fill(255);
+    let ink = 0;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        if (scaled.gray[y * sw + x] < inkThreshold) {
+          binary[(y + pad) * outW + x + pad] = 0;
+          ink++;
+        }
+      }
+    }
+    return { binary, width: outW, height: outH, isBlank: ink < 6 };
+  }
 
   // Integral image for fast local adaptive thresholding.
   const stride = sw + 1;
@@ -655,9 +676,13 @@ export function resolveColumnBoundaries(input: {
     const { verticalRules, width } = input;
     const userCenter = ((coords.username.left + coords.username.right) / 2) * width;
     const clientCenter = ((coords.clientPL.left + coords.clientPL.right) / 2) * width;
-    const userRight = verticalRules.find((x) => x >= userCenter);
-    const clientLeft = verticalRules.filter((x) => x <= clientCenter).at(-1);
-    const clientRight = verticalRules.find((x) => x > clientCenter);
+    // A missing divider must not expand a calibrated cell into CR or Balance.
+    const nearby = (edge: number, center: number) => verticalRules
+      .filter(x => Math.abs(x - edge) <= Math.abs(center - edge) * 0.4)
+      .sort((a, b) => Math.abs(a - edge) - Math.abs(b - edge))[0];
+    const userRight = nearby(fallback.username.right, userCenter);
+    const clientLeft = nearby(fallback.clientPL.left, clientCenter);
+    const clientRight = nearby(fallback.clientPL.right, clientCenter);
 
     return {
       username: {
@@ -672,7 +697,7 @@ export function resolveColumnBoundaries(input: {
           : fallback.clientPL.left,
         right: clientRight !== undefined && clientRight > fallback.clientPL.left
           ? clientRight
-          : fallback.clientPL.right,
+          : coords.clientPL.right === DEFAULT_TABLE_COORDINATES.clientPL.right ? width : fallback.clientPL.right,
       },
       source: "configured-fallback",
     };
@@ -887,6 +912,38 @@ function bandHasColumnInk(
 /**
  * Detect data row bands using horizontal grid lines + ink projection + word anchor fallback.
  */
+// Dark username badges remain distinct even when resizing blurs the grid lines.
+function usernameBadgeBands(gray: Uint8Array, width: number, left: number, right: number, start: number, end: number): RowBand[] {
+  const spans: RowBand[] = [];
+  const span = right - left;
+  let top = start;
+  for (let y = start; y <= end; y++) {
+    let dark = 0;
+    if (y < end) {
+      for (let x = left; x < right; x++) {
+        if (gray[y * width + x] < 135) dark++;
+      }
+    }
+    if (dark >= span * 0.09 && dark < span * 0.95) continue;
+    if (y - top >= 8) spans.push({ top, bottom: y });
+    top = y + 1;
+  }
+  if (spans.length < 2) return [];
+  const height = median(spans.map(b => b.bottom - b.top));
+  const centers = spans.map(b => (b.top + b.bottom) / 2);
+  const gaps = centers.slice(1).map((center, i) => center - centers[i]);
+  // Keep the standard detector for irregular layouts or a missing badge.
+  if (spans.some(b => Math.abs(b.bottom - b.top - height) > height * 0.35) ||
+      gaps.some(g => g < height * 1.05 || g > height * 1.95) ||
+      spans[0].top - start > height || end - spans[spans.length - 1].bottom > height) return [];
+  const step = median(gaps);
+  return centers.map((center, i) => ({
+    usernameBadge: true,
+    top: Math.max(start, Math.round(center - (gaps[i - 1] ?? step) / 2)),
+    bottom: Math.min(end, Math.round(center + (gaps[i] ?? step) / 2)),
+  }));
+}
+
 export function detectDataRowBands(input: {
   gray: Uint8Array;
   width: number;
@@ -904,6 +961,11 @@ export function detectDataRowBands(input: {
   );
   const maxBottom = Math.min(input.height, Math.round((input.tableBottom ?? 1) * input.height));
   if (maxBottom - minTop < 14) return [];
+  if (!input.headerBottom) {
+    const { left, right } = input.columns.username;
+    const badges = usernameBadgeBands(input.gray, input.width, left, right, minTop, maxBottom);
+    if (badges.length) return badges.slice(0, 1000);
+  }
 
   // Candidate 1: Horizontal grid/zebra lines.
   const rules = input.horizontalRules.filter((y) => y >= minTop - 2 && y < maxBottom - 2);
@@ -927,7 +989,7 @@ export function detectDataRowBands(input: {
     if (medHeight >= 14 && medHeight <= 140) {
       for (const band of rawBands) {
         // Split oversized bands (e.g. missed border line between two rows) via ink projection.
-        if (band.bottom - band.top > medHeight * 2.1) {
+        if (band.bottom - band.top > medHeight * (input.headerBottom ? 2.1 : 1.7)) {
           const split = segmentBandsByInkProjection(
             input.gray,
             input.width,
